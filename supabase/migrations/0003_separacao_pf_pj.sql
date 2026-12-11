@@ -14,6 +14,15 @@
 -- Pode rodar mais de uma vez sem problema.
 -- ============================================================
 
+-- Função que atualiza a coluna updated_at (recriada caso tenha se perdido na migração do banco)
+create or replace function public.set_updated_at()
+returns trigger as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$ language plpgsql;
+
 -- ---------- 1. Grupos ----------
 alter table public.categories drop constraint if exists categories_group_type_check;
 alter table public.categories add constraint categories_group_type_check
