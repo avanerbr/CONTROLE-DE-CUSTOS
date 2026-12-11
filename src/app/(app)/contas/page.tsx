@@ -42,11 +42,12 @@ export default function ContasPage() {
       return { a: ["Faturamento", r.faturamento], b: ["Saídas", saidas], c: ["Lucro", r.faturamento - saidas], limit: r.faturamento, used: saidas };
     }
     const p = r.pessoa[o as Person];
-    const livre = p.entra - p.sai;
+    // arredonda para centavos: evita "-R$ 0,00" por diferença de fração de centavo
+    const livre = Math.round((p.entra - p.sai) * 100) / 100;
     return {
       a: ["Recebe", p.entra],
       b: ["Contas", p.sai],
-      c: [livre >= 0 ? "Ainda pode gastar" : "Passou do limite", livre],
+      c: [livre === 0 ? "Fechou certinho ✓" : livre > 0 ? "Ainda pode gastar" : "Passou do limite", livre === 0 ? 0 : livre],
       limit: p.entra,
       used: p.sai,
     };
@@ -110,8 +111,18 @@ export default function ContasPage() {
                   <Stat label={h.b[0] as string} v={h.b[1] as number} tone="text-slate-700" />
                   <Stat
                     label={h.c[0] as string}
-                    v={h.c[1] as number}
-                    tone={(h.c[1] as number) < 0 ? "text-red-600" : "text-slate-900"}
+                    v={
+                      o.key === "empresa"
+                        ? Math.round((h.c[1] as number) * 100) / 100 || 0
+                        : Math.abs(h.c[1] as number)
+                    }
+                    tone={
+                      (h.c[1] as number) < 0
+                        ? "text-red-600"
+                        : (h.c[0] as string).startsWith("Fechou")
+                        ? "text-green-700"
+                        : "text-slate-900"
+                    }
                     strong
                   />
                 </div>
@@ -160,14 +171,18 @@ export default function ContasPage() {
 
 function UsageBar({ used, limit }: { used: number; limit: number }) {
   if (limit <= 0) return null;
+  const sobra = Math.round((limit - used) * 100) / 100;
   const ratio = used / limit;
-  const color = ratio > 1 ? "bg-red-500" : ratio > 0.85 ? "bg-amber-500" : "bg-green-600";
+  // vermelho só se passou de verdade; laranja quando está perto do fim mas ainda sobra; verde no resto (inclui fechar exato)
+  const color = sobra < 0 ? "bg-red-500" : sobra > 0 && ratio > 0.85 ? "bg-amber-500" : "bg-green-600";
   return (
     <div className="mt-3">
       <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
         <div className={`h-full ${color}`} style={{ width: `${Math.min(100, ratio * 100)}%` }} />
       </div>
-      <p className="text-[10px] text-slate-400 mt-1 text-right">{Math.round(ratio * 100)}% usado</p>
+      <p className="text-[10px] text-slate-400 mt-1 text-right">
+        {sobra === 0 ? "100% usado — fechou certinho" : `${Math.round(ratio * 100)}% usado`}
+      </p>
     </div>
   );
 }
