@@ -2,20 +2,31 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { Category, ExpenseView, GroupType, IncomeGroupType, IncomeView } from "@/types/database";
+import Link from "next/link";
+import type { Category, ExpenseView, GroupType, IncomeView, PaidWith, RetiradaView } from "@/types/database";
 import { currentMonthRef, formatBRL, formatMonthLabel, lastNMonths } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
 import EvolutionChart, { EvolutionPoint } from "@/components/EvolutionChart";
 import CategoryBreakdownChart, { BreakdownItem } from "@/components/CategoryBreakdownChart";
+import { GROUPS, PAID_WITH, isCompanyPaidByPerson, isPersonalPaidByCompany } from "@/lib/finance";
 
 const HISTORY_MONTHS = 12;
 const ALERT_THRESHOLD = 1.2; // 20% acima da média histórica
 
-const GROUPS: { key: GroupType; label: string; color: string }[] = [
-  { key: "casa", label: "Casa", color: "#2563eb" },
-  { key: "empresa", label: "Empresa", color: "#16a34a" },
-  { key: "investimento", label: "Investimento", color: "#a855f7" },
-];
+const zeroTotals = (): Record<GroupType, number> => ({
+  empresa: 0,
+  casa: 0,
+  michael: 0,
+  jamille: 0,
+  investimento: 0,
+});
+
+function defaultPaidWith(group: GroupType): PaidWith | "" {
+  if (group === "empresa") return "conta_pj";
+  if (group === "michael") return "cartao_michael";
+  if (group === "jamille") return "cartao_jamille";
+  return "";
+}
 
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
@@ -27,10 +38,12 @@ export default function DashboardPage() {
   const [allExpenses, setAllExpenses] = useState<ExpenseView[]>([]);
   const [incomes, setIncomes] = useState<IncomeView[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [retiradas, setRetiradas] = useState<RetiradaView[]>([]);
   const [loading, setLoading] = useState(true);
 
   // lançamento rápido
   const [quickGroup, setQuickGroup] = useState<GroupType>("casa");
+  const [quickPaidWith, setQuickPaidWith] = useState<PaidWith | "">("");
   const [quickAmount, setQuickAmount] = useState("");
   const [quickNote, setQuickNote] = useState("");
   const [quickSaving, setQuickSaving] = useState(false);
@@ -40,11 +53,14 @@ export default function DashboardPage() {
 
   async function loadAll() {
     setLoading(true);
-    const [{ data: expensesData }, { data: incomesData }, { data: categoriesData }] = await Promise.all([
-      supabase.from("expenses_view").select("*").gte("month_ref", months[0]).order("expense_date", { ascending: true }),
-      supabase.from("incomes_view").select("*").eq("month_ref", month),
-      supabase.from("categories").select("*").eq("archived", false),
-    ]);
+    const [{ data: expensesData }, { data: incomesData }, { data: categoriesData }, { data: retiradasData }] =
+      await Promise.all([
+        supabase.from("expenses_view").select("*").gte("month_ref", months[0]).order("expense_date", { ascending: true }),
+        supabase.from("incomes_view").select("*").eq("month_ref", month),
+        supabase.from("categories").select("*").eq("archived", false),
+        supabase.from("retiradas_view").select("*").eq("month_ref", month),
+      ]);
+    setRetiradas((retiradasData as RetiradaView[]) ?? []);
     if (expensesData) setAllExpenses(expensesData as ExpenseView[]);
     if (incomesData) setIncomes(incomesData as IncomeView[]);
     if (categoriesData) setCategories(categoriesData as Category[]);
@@ -59,14 +75,12 @@ export default function DashboardPage() {
   const evolutionData: EvolutionPoint[] = useMemo(() => {
     return months.map((m) => {
       const inMonth = allExpenses.filter((e) => e.month_ref === m);
-      const totals: Record<GroupType, number> = { casa: 0, empresa: 0, investimento: 0 };
-      for (const e of inMonth) totals[e.group_type] += Number(e.amount);
+      const totals = zeroTotals();
+      for (const e of inMonth) if (e.group_type in totals) totals[e.group_type] += Number(e.amount);
       return {
         label: formatMonthLabel(m),
-        casa: totals.casa,
-        empresa: totals.empresa,
-        investimento: totals.investimento,
-        total: totals.casa + totals.empresa + totals.investimento,
+        ...totals,
+        total: Object.values(totals).reduce((a, b) => a + b, 0),
       };
     });
   }, [allExpenses, months]);
@@ -77,16 +91,41 @@ export default function DashboardPage() {
   );
 
   const totalsByGroup = useMemo(() => {
-    const totals: Record<GroupType, number> = { casa: 0, empresa: 0, investimento: 0 };
-    for (const e of selectedMonthExpenses) totals[e.group_type] += Number(e.amount);
+    const totals = zeroTotals();
+    for (const e of selectedMonthExpenses) if (e.group_type in totals) totals[e.group_type] += Number(e.amount);
     return totals;
   }, [selectedMonthExpenses]);
 
-  const incomeByGroup = useMemo(() => {
-    const totals: Record<IncomeGroupType, number> = { casa: 0, empresa: 0 };
-    for (const i of incomes) totals[i.group_type] += Number(i.amount);
-    return totals;
-  }, [incomes]);
+  const avaner = useMemo(() => {
+    const faturamento = incomes.filter((i) => i.group_type === "empresa").reduce((s, i) => s + Number(i.amount), 0);
+    const retirado = retiradas
+      .filter((r) => r.kind !== "reembolso")
+      .reduce((s, r) => s + Number(r.amount), 0);
+    const mistura = selectedMonthExpenses.filter(isPersonalPaidByCompany).reduce((s, e) => s + Number(e.amount), 0);
+    const devendo = selectedMonthExpenses
+      .filter((e) => isCompanyPaidByPerson(e) && !e.reimbursed)
+      .reduce((s, e) => s + Number(e.amount), 0);
+    return { faturamento, custos: totalsByGroup.empresa, retirado, mistura, devendo };
+  }, [incomes, retiradas, selectedMonthExpenses, totalsByGroup]);
+
+  const budgetAlerts = useMemo(() => {
+    const byCat = new Map<string, { name: string; group: GroupType; color: string; budget: number; current: number }>();
+    for (const e of selectedMonthExpenses) {
+      if (!e.budget || Number(e.budget) <= 0) continue;
+      const cur = byCat.get(e.category_id) ?? {
+        name: e.category_name,
+        group: e.group_type,
+        color: e.color,
+        budget: Number(e.budget),
+        current: 0,
+      };
+      cur.current += Number(e.amount);
+      byCat.set(e.category_id, cur);
+    }
+    return Array.from(byCat.values())
+      .filter((x) => x.current > x.budget)
+      .sort((a, b) => b.current - b.budget - (a.current - a.budget));
+  }, [selectedMonthExpenses]);
 
   function breakdownFor(group: GroupType): BreakdownItem[] {
     const map = new Map<string, BreakdownItem>();
@@ -175,6 +214,7 @@ export default function DashboardPage() {
       expense_date: todayStr(),
       paid: true,
       note: quickNote || null,
+      paid_with: quickPaidWith || null,
     });
 
     setQuickSaving(false);
@@ -201,13 +241,16 @@ export default function DashboardPage() {
 
       <form onSubmit={handleQuickAdd} className="card">
         <h2 className="font-medium text-slate-900 mb-3">Lançamento rápido de hoje</h2>
-        <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-3 items-end">
+        <div className="grid sm:grid-cols-2 md:grid-cols-5 gap-3 items-end">
           <div>
             <label className="label">Grupo</label>
             <select
               className="input"
               value={quickGroup}
-              onChange={(e) => setQuickGroup(e.target.value as GroupType)}
+              onChange={(e) => {
+                setQuickGroup(e.target.value as GroupType);
+                setQuickPaidWith(defaultPaidWith(e.target.value as GroupType));
+              }}
             >
               {GROUPS.map((g) => (
                 <option key={g.key} value={g.key}>
@@ -225,6 +268,21 @@ export default function DashboardPage() {
               value={quickAmount}
               onChange={(e) => setQuickAmount(e.target.value)}
             />
+          </div>
+          <div>
+            <label className="label">Pago com</label>
+            <select
+              className="input"
+              value={quickPaidWith}
+              onChange={(e) => setQuickPaidWith(e.target.value as PaidWith | "")}
+            >
+              <option value="">Não informado</option>
+              {PAID_WITH.map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="sm:col-span-2 md:col-span-1">
             <label className="label">O que é?</label>
@@ -246,23 +304,90 @@ export default function DashboardPage() {
         <p className="text-sm text-slate-500">Carregando...</p>
       ) : (
         <>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             {GROUPS.map((g) => (
               <SummaryCard key={g.key} label={g.label} value={totalsByGroup[g.key]} color={g.color} />
             ))}
             <SummaryCard
               label="Total do mês"
-              value={totalsByGroup.casa + totalsByGroup.empresa + totalsByGroup.investimento}
+              value={Object.values(totalsByGroup).reduce((a, b) => a + b, 0)}
               color="#0f172a"
             />
           </div>
 
-          <SaldoCard
-            label="Saldo geral (Casa + Empresa)"
-            income={incomeByGroup.casa + incomeByGroup.empresa}
-            expense={totalsByGroup.casa + totalsByGroup.empresa}
-            investimento={totalsByGroup.investimento}
-          />
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="card">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-medium text-slate-500">Avaner no mês</p>
+                <Link href="/dre" className="text-xs text-slate-500 underline">
+                  Ver DRE completo
+                </Link>
+              </div>
+              <Line label="Faturamento" value={avaner.faturamento} className="text-green-700" />
+              <Line label="Custos da Avaner" value={-avaner.custos} className="text-red-600" />
+              <Line
+                label="Resultado da operação"
+                value={avaner.faturamento - avaner.custos}
+                strong
+              />
+              <Line label="Retirado por vocês (pró-labore + lucro)" value={-avaner.retirado} />
+              <Line label="Fica na Avaner" value={avaner.faturamento - avaner.custos - avaner.retirado} strong />
+            </div>
+            <div className={`card ${avaner.mistura > 0 ? "border-red-200 bg-red-50/40" : ""}`}>
+              <p className="text-xs font-medium text-slate-500 mb-2">Separação PF / PJ</p>
+              {avaner.mistura === 0 && avaner.devendo === 0 ? (
+                <p className="text-sm text-green-700">
+                  ✓ Nenhuma mistura lançada neste mês. Tudo no lugar certo.
+                </p>
+              ) : (
+                <>
+                  {avaner.mistura > 0 && (
+                    <Line
+                      label="⚠ Contas pessoais pagas pela Avaner"
+                      value={avaner.mistura}
+                      className="text-red-600"
+                    />
+                  )}
+                  {avaner.devendo > 0 && (
+                    <Line
+                      label="Gastos da Avaner pagos com dinheiro pessoal"
+                      value={avaner.devendo}
+                      className="text-amber-700"
+                    />
+                  )}
+                  <p className="text-xs text-slate-500 mt-2">
+                    O ideal é zerar os dois: a Avaner paga só o que é dela, e vocês pagam o pessoal
+                    com o pró-labore.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+
+          {budgetAlerts.length > 0 && (
+            <div className="card border-amber-200 bg-amber-50/40">
+              <h2 className="font-medium text-amber-800 mb-3">
+                Passou do teto em {formatMonthLabel(month)}
+              </h2>
+              <ul className="space-y-2">
+                {budgetAlerts.map((a) => (
+                  <li
+                    key={a.group + a.name}
+                    className="flex items-center justify-between text-sm bg-white rounded-lg px-3 py-2 border border-amber-100"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: a.color }} />
+                      {a.name}
+                    </span>
+                    <span className="text-amber-700 font-medium">
+                      {formatBRL(a.current)}{" "}
+                      <span className="text-slate-400 font-normal">(teto {formatBRL(a.budget)})</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="card">
             <h2 className="font-medium text-slate-900 mb-4">
@@ -286,7 +411,7 @@ export default function DashboardPage() {
                       <span className="w-2 h-2 rounded-full" style={{ backgroundColor: a.color }} />
                       <span className="text-slate-800">{a.name}</span>
                       <span className="text-[10px] uppercase text-slate-400 border border-slate-200 rounded px-1.5 py-0.5">
-                        {a.group}
+                        {GROUPS.find((g) => g.key === a.group)?.short ?? a.group}
                       </span>
                     </div>
                     <span className="text-red-600 font-medium">
@@ -301,7 +426,7 @@ export default function DashboardPage() {
             </div>
           )}
 
-          <div className="grid md:grid-cols-3 gap-6">
+          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-6">
             {GROUPS.map((g) => (
               <div key={g.key} className="card">
                 <h2 className="font-medium text-slate-900 mb-3">
@@ -332,39 +457,25 @@ function SummaryCard({ label, value, color }: { label: string; value: number; co
   );
 }
 
-function SaldoCard({
+function Line({
   label,
-  income,
-  expense,
-  investimento,
+  value,
+  strong,
+  className,
 }: {
   label: string;
-  income: number;
-  expense: number;
-  investimento: number;
+  value: number;
+  strong?: boolean;
+  className?: string;
 }) {
-  const saldo = income - expense - investimento;
   return (
-    <div className="card">
-      <p className="text-xs font-medium text-slate-500 mb-2">{label}</p>
-      <div className="flex items-center justify-between text-sm">
-        <span className="text-slate-500">Entradas</span>
-        <span className="text-green-700 font-medium">{formatBRL(income)}</span>
-      </div>
-      <div className="flex items-center justify-between text-sm mt-1">
-        <span className="text-slate-500">Despesas</span>
-        <span className="text-red-600 font-medium">{formatBRL(expense)}</span>
-      </div>
-      <div className="flex items-center justify-between text-sm mt-1">
-        <span className="text-slate-500">Investimentos</span>
-        <span className="text-purple-700 font-medium">{formatBRL(investimento)}</span>
-      </div>
-      <div className="flex items-center justify-between text-sm mt-2 pt-2 border-t border-slate-100">
-        <span className="text-slate-700 font-medium">Sobra</span>
-        <span className={`font-semibold ${saldo >= 0 ? "text-green-700" : "text-red-600"}`}>
-          {formatBRL(saldo)}
-        </span>
-      </div>
+    <div
+      className={`flex items-center justify-between text-sm ${
+        strong ? "mt-1 pt-1 border-t border-slate-100 font-semibold" : "mt-1"
+      }`}
+    >
+      <span className={strong ? "text-slate-800" : "text-slate-500"}>{label}</span>
+      <span className={className ?? (value >= 0 ? "text-slate-900" : "text-red-600")}>{formatBRL(value)}</span>
     </div>
   );
 }

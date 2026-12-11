@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { IncomeGroupType, IncomeView } from "@/types/database";
 import { currentMonthRef, formatBRL } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
+import { INCOME_GROUPS } from "@/lib/finance";
 
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
@@ -75,7 +76,7 @@ export default function FaturamentoPage() {
   }
 
   const grouped = useMemo(() => {
-    const groups: Record<IncomeGroupType, IncomeView[]> = { casa: [], empresa: [] };
+    const groups: Record<IncomeGroupType, IncomeView[]> = { empresa: [], michael: [], jamille: [], casa: [] };
     for (const i of incomes) groups[i.group_type].push(i);
     return groups;
   }, [incomes]);
@@ -86,7 +87,7 @@ export default function FaturamentoPage() {
         <div>
           <h1 className="text-xl font-semibold text-slate-900">Faturamento</h1>
           <p className="text-sm text-slate-500">
-            Entradas do mês — renda de Casa e faturamento da Empresa, pra saber quanto sobra.
+            Aqui entra o faturamento da Avaner (comissões Yamaha e HS). Pró-labore e distribuição não entram aqui: lance em Pró-labore. Use “Outras rendas” só para dinheiro que não vem da Avaner.
           </p>
         </div>
         <MonthPicker value={month} onChange={setMonth} />
@@ -100,8 +101,11 @@ export default function FaturamentoPage() {
             value={group}
             onChange={(e) => setGroup(e.target.value as IncomeGroupType)}
           >
-            <option value="casa">Casa</option>
-            <option value="empresa">Empresa</option>
+            {INCOME_GROUPS.map((g) => (
+              <option key={g.key} value={g.key}>
+                {g.label}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -132,7 +136,7 @@ export default function FaturamentoPage() {
             className="input"
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Ex.: cliente X, salário..."
+            placeholder="Ex.: comissão Yamaha, HS..."
           />
         </div>
 
@@ -148,8 +152,9 @@ export default function FaturamentoPage() {
         <p className="text-sm text-slate-500">Carregando...</p>
       ) : (
         <div className="grid md:grid-cols-2 gap-6">
-          <IncomeGroupTable title="Casa" incomes={grouped.casa} onDelete={handleDelete} />
-          <IncomeGroupTable title="Empresa" incomes={grouped.empresa} onDelete={handleDelete} />
+          {INCOME_GROUPS.map((g) => (
+            <IncomeGroupTable key={g.key} title={g.label} incomes={grouped[g.key]} onDelete={handleDelete} />
+          ))}
         </div>
       )}
     </div>

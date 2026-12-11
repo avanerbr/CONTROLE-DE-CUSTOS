@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/client";
 
 const links = [
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/dre", label: "Resultado (DRE)" },
+  { href: "/pro-labore", label: "Pró-labore" },
   { href: "/despesas", label: "Despesas" },
   { href: "/faturamento", label: "Faturamento" },
   { href: "/categorias", label: "Categorias" },

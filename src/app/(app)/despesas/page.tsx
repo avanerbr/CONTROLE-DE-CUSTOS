@@ -2,15 +2,26 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { Category, ExpenseView, GroupType } from "@/types/database";
+import type { Category, ExpenseView, GroupType, PaidWith } from "@/types/database";
 import { currentMonthRef, formatBRL } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
+import {
+  GROUPS,
+  PAID_WITH,
+  isCompanyPaidByPerson,
+  isPersonalPaidByCompany,
+} from "@/lib/finance";
 
-const GROUPS: { key: GroupType; label: string }[] = [
-  { key: "casa", label: "Casa" },
-  { key: "empresa", label: "Empresa" },
-  { key: "investimento", label: "Investimento" },
-];
+/** Sugestão de "pago com" conforme o grupo da categoria. */
+function defaultPaidWith(group: GroupType | undefined): PaidWith | "" {
+  if (group === "empresa") return "conta_pj";
+  if (group === "michael") return "cartao_michael";
+  if (group === "jamille") return "cartao_jamille";
+  return "";
+}
+
+const EMPTY_GROUPS = () =>
+  ({ empresa: [], casa: [], michael: [], jamille: [], investimento: [] }) as Record<GroupType, never[]>;
 
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
@@ -29,6 +40,7 @@ export default function DespesasPage() {
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayStr());
   const [paid, setPaid] = useState(false);
+  const [paidWith, setPaidWith] = useState<PaidWith | "">("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +56,10 @@ export default function DespesasPage() {
     // Nunca interprete uma falha de leitura como ausência de categorias.
     if (queryError || !data) throw new Error("Não foi possível consultar as categorias.");
     setCategories(data as Category[]);
-    if (!categoryId && data.length > 0) setCategoryId((data as Category[])[0].id);
+    if (!categoryId && data.length > 0) {
+      setCategoryId((data as Category[])[0].id);
+      setPaidWith(defaultPaidWith((data as Category[])[0].group_type));
+    }
     return data as Category[];
   }
 
@@ -82,11 +97,17 @@ export default function DespesasPage() {
       const missing = recurringCats.filter((c) => !existingIds.has(c.id));
       if (missing.length === 0) return;
 
-      const toInsert: { category_id: string; amount: number; expense_date: string; paid: boolean }[] = [];
+      const toInsert: {
+        category_id: string;
+        amount: number;
+        expense_date: string;
+        paid: boolean;
+        paid_with: PaidWith | null;
+      }[] = [];
       for (const cat of missing) {
         const { data: previous, error: previousError } = await supabase
           .from("expenses")
-          .select("amount")
+          .select("amount, paid_with")
           .eq("category_id", cat.id)
           .lt("expense_date", monthRef)
           .order("expense_date", { ascending: false })
@@ -96,7 +117,9 @@ export default function DespesasPage() {
         }
 
         const previousAmount = previous.length > 0 ? Number(previous[0].amount) : 0;
-        toInsert.push({ category_id: cat.id, amount: previousAmount, expense_date: monthRef, paid: false });
+        const previousPaidWith =
+          previous.length > 0 ? ((previous[0] as { paid_with: PaidWith | null }).paid_with ?? null) : null;
+        toInsert.push({ category_id: cat.id, amount: previousAmount, expense_date: monthRef, paid: false, paid_with: previousPaidWith });
       }
 
       // Releitura imediatamente antes da gravação, para evitar duplicações
@@ -155,6 +178,7 @@ export default function DespesasPage() {
       expense_date: date,
       paid,
       note: note || null,
+      paid_with: paidWith || null,
     });
 
     setSaving(false);
@@ -180,6 +204,11 @@ export default function DespesasPage() {
     await supabase.from("expenses").update({ amount: value }).eq("id", id);
   }
 
+  async function updateExpense(id: string, patch: { paid_with?: PaidWith | null; reimbursed?: boolean }) {
+    setExpenses((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch } : e)));
+    await supabase.from("expenses").update(patch).eq("id", id);
+  }
+
   async function handleDelete(id: string) {
     if (!confirm("Excluir esta despesa?")) return;
     await supabase.from("expenses").delete().eq("id", id);
@@ -187,13 +216,13 @@ export default function DespesasPage() {
   }
 
   const categoriesByGroup = useMemo(() => {
-    const map: Record<GroupType, Category[]> = { casa: [], empresa: [], investimento: [] };
+    const map = EMPTY_GROUPS() as Record<GroupType, Category[]>;
     for (const c of categories) map[c.group_type].push(c);
     return map;
   }, [categories]);
 
   const grouped = useMemo(() => {
-    const groups: Record<GroupType, ExpenseView[]> = { casa: [], empresa: [], investimento: [] };
+    const groups = EMPTY_GROUPS() as Record<GroupType, ExpenseView[]>;
     for (const e of expenses) groups[e.group_type].push(e);
     return groups;
   }, [expenses]);
@@ -236,13 +265,16 @@ export default function DespesasPage() {
         </div>
       </div>
 
-      <form onSubmit={handleCreate} className="card grid sm:grid-cols-2 md:grid-cols-6 gap-3 items-end">
+      <form onSubmit={handleCreate} className="card grid sm:grid-cols-2 md:grid-cols-7 gap-3 items-end">
         <div className="md:col-span-2">
           <label className="label">Categoria</label>
           <select
             className="input"
             value={categoryId}
-            onChange={(e) => setCategoryId(e.target.value)}
+            onChange={(e) => {
+              setCategoryId(e.target.value);
+              setPaidWith(defaultPaidWith(categories.find((c) => c.id === e.target.value)?.group_type));
+            }}
           >
             {GROUPS.map((g) => (
               <optgroup key={g.key} label={g.label}>
@@ -277,6 +309,22 @@ export default function DespesasPage() {
           />
         </div>
 
+        <div>
+          <label className="label">Pago com</label>
+          <select
+            className="input"
+            value={paidWith}
+            onChange={(e) => setPaidWith(e.target.value as PaidWith | "")}
+          >
+            <option value="">Não informado</option>
+            {PAID_WITH.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <div className="md:col-span-2">
           <label className="label">Observação (opcional)</label>
           <input
@@ -300,7 +348,7 @@ export default function DespesasPage() {
           </label>
         </div>
 
-        <div className="sm:col-span-2 md:col-span-6 flex items-center gap-3">
+        <div className="sm:col-span-2 md:col-span-7 flex items-center gap-3">
           <button type="submit" className="btn-primary" disabled={saving}>
             {saving ? "Salvando..." : "Adicionar despesa"}
           </button>
@@ -315,15 +363,17 @@ export default function DespesasPage() {
           {syncing && (
             <p className="text-xs text-slate-400">Preenchendo contas fixas do mês...</p>
           )}
-          <div className="grid md:grid-cols-3 gap-6">
+          <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-6">
             {GROUPS.map((g) => (
               <ExpenseGroupTable
                 key={g.key}
                 title={g.label}
+                color={g.color}
                 expenses={grouped[g.key]}
                 onTogglePaid={togglePaid}
                 onDelete={handleDelete}
                 onUpdateAmount={updateAmount}
+                onUpdate={updateExpense}
               />
             ))}
           </div>
@@ -335,30 +385,37 @@ export default function DespesasPage() {
 
 function ExpenseGroupTable({
   title,
+  color,
   expenses,
   onTogglePaid,
   onDelete,
   onUpdateAmount,
+  onUpdate,
 }: {
   title: string;
+  color: string;
   expenses: ExpenseView[];
   onTogglePaid: (e: ExpenseView) => void;
   onDelete: (id: string) => void;
   onUpdateAmount: (id: string, value: number) => void;
+  onUpdate: (id: string, patch: { paid_with?: PaidWith | null; reimbursed?: boolean }) => void;
 }) {
   const total = expenses.reduce((sum, e) => sum + Number(e.amount), 0);
 
   return (
     <div className="card">
       <div className="flex items-center justify-between mb-3">
-        <h2 className="font-medium text-slate-900">{title}</h2>
+        <h2 className="font-medium text-slate-900 flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: color }} />
+          {title}
+        </h2>
         <span className="text-sm font-semibold text-slate-700">{formatBRL(total)}</span>
       </div>
       <ul className="space-y-2 max-h-[460px] overflow-y-auto">
         {expenses.map((e) => (
           <li
             key={e.id}
-            className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2"
+            className="flex items-start justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2"
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -369,6 +426,39 @@ function ExpenseGroupTable({
                 {new Date(e.expense_date + "T00:00:00").toLocaleDateString("pt-BR")}
                 {e.note ? ` · ${e.note}` : ""}
               </p>
+              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                <select
+                  className="rounded border border-slate-200 px-1 py-0.5 text-[11px] text-slate-500"
+                  value={e.paid_with ?? ""}
+                  onChange={(ev) => onUpdate(e.id, { paid_with: (ev.target.value || null) as PaidWith | null })}
+                  title="De onde saiu o dinheiro"
+                >
+                  <option value="">Pago com: ?</option>
+                  {PAID_WITH.map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                {isPersonalPaidByCompany(e) && (
+                  <span className="text-[10px] font-medium text-red-700 bg-red-50 border border-red-200 rounded px-1.5 py-0.5">
+                    mistura PF/PJ
+                  </span>
+                )}
+                {isCompanyPaidByPerson(e) && (
+                  <button
+                    onClick={() => onUpdate(e.id, { reimbursed: !e.reimbursed })}
+                    className={`text-[10px] font-medium rounded px-1.5 py-0.5 border ${
+                      e.reimbursed
+                        ? "text-green-700 bg-green-50 border-green-200"
+                        : "text-amber-700 bg-amber-50 border-amber-200"
+                    }`}
+                    title="Gasto da empresa pago com dinheiro pessoal"
+                  >
+                    {e.reimbursed ? "Reembolsado" : "Avaner deve reembolsar"}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <EditableAmount value={Number(e.amount)} onSave={(v) => onUpdateAmount(e.id, v)} />

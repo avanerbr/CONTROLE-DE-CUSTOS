@@ -12,10 +12,14 @@ import {
 } from "recharts";
 import { formatBRL } from "@/lib/utils";
 
+import { GROUPS } from "@/lib/finance";
+
 export interface EvolutionPoint {
   label: string;
-  casa: number;
   empresa: number;
+  casa: number;
+  michael: number;
+  jamille: number;
   investimento: number;
   total: number;
 }
@@ -32,23 +36,17 @@ export default function EvolutionChart({ data }: { data: EvolutionPoint[] }) {
         />
         <Tooltip formatter={(value: number) => formatBRL(value)} />
         <Legend />
-        <Line type="monotone" dataKey="casa" name="Casa" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
-        <Line
-          type="monotone"
-          dataKey="empresa"
-          name="Empresa"
-          stroke="#16a34a"
-          strokeWidth={2}
-          dot={{ r: 3 }}
-        />
-        <Line
-          type="monotone"
-          dataKey="investimento"
-          name="Investimento"
-          stroke="#a855f7"
-          strokeWidth={2}
-          dot={{ r: 3 }}
-        />
+        {GROUPS.map((g) => (
+          <Line
+            key={g.key}
+            type="monotone"
+            dataKey={g.key}
+            name={g.short}
+            stroke={g.color}
+            strokeWidth={2}
+            dot={{ r: 3 }}
+          />
+        ))}
         <Line
           type="monotone"
           dataKey="total"
