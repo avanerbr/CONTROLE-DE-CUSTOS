@@ -5,12 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 const links = [
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/dre", label: "Resultado (DRE)" },
-  { href: "/pro-labore", label: "Pró-labore" },
-  { href: "/despesas", label: "Despesas" },
-  { href: "/faturamento", label: "Faturamento" },
-  { href: "/categorias", label: "Categorias" },
+  { href: "/dashboard", label: "Resumo" },
+  { href: "/faturamento", label: "1 · Faturamento" },
+  { href: "/empresa", label: "2 · Avaner" },
+  { href: "/contas", label: "3 · Contas de cada um" },
 ];
 
 export default function Nav() {
@@ -41,9 +39,7 @@ export default function Nav() {
               key={link.href}
               href={link.href}
               className={`px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 ${
-                pathname === link.href
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:bg-slate-100"
+                pathname === link.href ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
               }`}
             >
               {link.label}

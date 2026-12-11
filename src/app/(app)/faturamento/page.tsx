@@ -1,208 +1,275 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { IncomeGroupType, IncomeView } from "@/types/database";
-import { currentMonthRef, formatBRL } from "@/lib/utils";
 import MonthPicker from "@/components/MonthPicker";
-import { INCOME_GROUPS } from "@/lib/finance";
+import { EditableMoney, StepHeader } from "@/components/ui";
+import { currentMonthRef, formatBRL, formatMonthLabel } from "@/lib/utils";
+import { useMonthData } from "@/lib/useFinanceData";
+import { INCOME_SOURCES, PEOPLE, parseMoney } from "@/lib/finance";
+import type { IncomeGroupType, IncomeView } from "@/types/database";
 
-function todayStr() {
-  return new Date().toISOString().slice(0, 10);
+function todayIn(month: string) {
+  return month === currentMonthRef() ? new Date().toISOString().slice(0, 10) : month;
 }
 
 export default function FaturamentoPage() {
   const supabase = createClient();
   const [month, setMonth] = useState(currentMonthRef());
-  const [incomes, setIncomes] = useState<IncomeView[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { incomes, settings, loading, error, reload } = useMonthData(month);
 
-  const [group, setGroup] = useState<IncomeGroupType>("empresa");
+  const [source, setSource] = useState(INCOME_SOURCES[0]);
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(todayStr());
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
 
-  async function loadIncomes() {
-    setLoading(true);
-    const { data } = await supabase
-      .from("incomes_view")
-      .select("*")
-      .eq("month_ref", month)
-      .order("income_date", { ascending: false });
-    if (data) setIncomes(data as IncomeView[]);
-    setLoading(false);
-  }
+  const avaner = incomes.filter((i) => i.group_type === "empresa");
+  const outras = incomes.filter((i) => i.group_type === "michael" || i.group_type === "jamille");
+  const antigas = incomes.filter((i) => i.group_type === "casa");
+  const total = avaner.reduce((s, i) => s + Number(i.amount), 0);
+  const media = Number(settings.faturamento_medio ?? 0);
 
-  useEffect(() => {
-    loadIncomes();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [month]);
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    const value = Number(amount.replace(",", "."));
-    if (!value || value <= 0) {
-      setError("Informe um valor válido.");
-      return;
+  async function add(group: IncomeGroupType, value: number, src: string | null, obs: string) {
+    if (value <= 0) {
+      setMsg("Informe um valor.");
+      return false;
     }
     setSaving(true);
-    setError(null);
-
     const { error } = await supabase.from("incomes").insert({
       group_type: group,
       amount: value,
-      income_date: date,
-      note: note || null,
+      income_date: todayIn(month),
+      source: src,
+      note: obs || null,
     });
-
     setSaving(false);
-
     if (error) {
-      setError("Não foi possível salvar a entrada.");
-      return;
+      setMsg("Não foi possível salvar.");
+      return false;
     }
-
-    setAmount("");
-    setNote("");
-    loadIncomes();
+    setMsg(null);
+    reload();
+    return true;
   }
 
-  async function handleDelete(id: string) {
-    if (!confirm("Excluir esta entrada?")) return;
+  async function update(id: string, patch: Partial<Pick<IncomeView, "amount" | "group_type">>) {
+    await supabase.from("incomes").update(patch).eq("id", id);
+    reload();
+  }
+
+  async function remove(id: string) {
+    if (!confirm("Apagar esta entrada?")) return;
     await supabase.from("incomes").delete().eq("id", id);
-    loadIncomes();
+    reload();
   }
-
-  const grouped = useMemo(() => {
-    const groups: Record<IncomeGroupType, IncomeView[]> = { empresa: [], michael: [], jamille: [], casa: [] };
-    for (const i of incomes) groups[i.group_type].push(i);
-    return groups;
-  }, [incomes]);
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Faturamento</h1>
-          <p className="text-sm text-slate-500">
-            Aqui entra o faturamento da Avaner (comissões Yamaha e HS). Pró-labore e distribuição não entram aqui: lance em Pró-labore. Use “Outras rendas” só para dinheiro que não vem da Avaner.
-          </p>
+      <StepHeader
+        step={1}
+        title="Faturamento da Avaner"
+        subtitle="Tudo começa aqui: lance o que a Avaner recebeu no mês (comissões Yamaha, HS...). Pró-labore não entra aqui — ele sai da Avaner no passo 2."
+        right={<MonthPicker value={month} onChange={setMonth} />}
+        next={{ href: "/empresa", label: "Passo 2: Avaner" }}
+      />
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+
+      <div className="grid md:grid-cols-3 gap-4">
+        <div className="card md:col-span-1">
+          <p className="text-xs font-medium text-slate-500">Faturou em {formatMonthLabel(month)}</p>
+          <p className="text-3xl font-semibold text-green-700 mt-1">{formatBRL(total)}</p>
+          {media > 0 && (
+            <p className="text-xs text-slate-500 mt-2">
+              Média de referência: {formatBRL(media)}/mês{" "}
+              {total > 0 && (
+                <span className={total >= media ? "text-green-700" : "text-amber-700"}>
+                  ({total >= media ? "acima" : "abaixo"} da média)
+                </span>
+              )}
+            </p>
+          )}
         </div>
-        <MonthPicker value={month} onChange={setMonth} />
+
+        <form
+          className="card md:col-span-2 space-y-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await add("empresa", parseMoney(amount), source, note)) {
+              setAmount("");
+              setNote("");
+            }
+          }}
+        >
+          <p className="text-sm font-medium text-slate-900">Lançar entrada</p>
+          <div className="flex flex-wrap gap-2">
+            {INCOME_SOURCES.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSource(s)}
+                className={`px-3 py-1.5 rounded-lg text-sm border ${
+                  source === s ? "bg-slate-900 text-white border-slate-900" : "border-slate-200 text-slate-600"
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <div className="grid sm:grid-cols-3 gap-2">
+            <input
+              className="input"
+              inputMode="decimal"
+              placeholder="Valor R$"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+            <input
+              className="input sm:col-span-2"
+              placeholder="Observação (ex.: comissão grupo 11.000)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+          <div className="flex items-center gap-3">
+            <button className="btn-primary" disabled={saving}>
+              {saving ? "Salvando..." : "Adicionar"}
+            </button>
+            {msg && <span className="text-sm text-red-600">{msg}</span>}
+          </div>
+        </form>
       </div>
 
-      <form onSubmit={handleCreate} className="card grid sm:grid-cols-2 md:grid-cols-5 gap-3 items-end">
-        <div>
-          <label className="label">Grupo</label>
-          <select
-            className="input"
-            value={group}
-            onChange={(e) => setGroup(e.target.value as IncomeGroupType)}
-          >
-            {INCOME_GROUPS.map((g) => (
-              <option key={g.key} value={g.key}>
-                {g.label}
-              </option>
+      <div className="card">
+        <p className="text-sm font-medium text-slate-900 mb-3">Entradas do mês</p>
+        {loading ? (
+          <p className="text-sm text-slate-500">Carregando...</p>
+        ) : avaner.length === 0 ? (
+          <p className="text-sm text-slate-400">Nenhuma entrada lançada em {formatMonthLabel(month)}.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {avaner.map((i) => (
+              <li key={i.id} className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-sm text-slate-800">
+                    {i.source ?? "Entrada"}
+                    {i.note ? <span className="text-slate-400"> · {i.note}</span> : null}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {new Date(i.income_date + "T00:00:00").toLocaleDateString("pt-BR")}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <EditableMoney value={Number(i.amount)} onSave={(v) => update(i.id, { amount: v })} className="text-green-700" />
+                  <button onClick={() => remove(i.id)} className="text-xs text-slate-400 hover:text-red-600">
+                    apagar
+                  </button>
+                </div>
+              </li>
             ))}
-          </select>
-        </div>
+          </ul>
+        )}
+      </div>
 
-        <div>
-          <label className="label">Valor (R$)</label>
-          <input
-            className="input"
-            inputMode="decimal"
-            placeholder="0,00"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-          />
-        </div>
-
-        <div>
-          <label className="label">Data</label>
-          <input
-            className="input"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-          />
-        </div>
-
-        <div className="md:col-span-2">
-          <label className="label">Observação (opcional)</label>
-          <input
-            className="input"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Ex.: comissão Yamaha, HS..."
-          />
-        </div>
-
-        <div className="sm:col-span-2 md:col-span-5 flex items-center gap-3">
-          <button type="submit" className="btn-primary" disabled={saving}>
-            {saving ? "Salvando..." : "Adicionar entrada"}
-          </button>
-          {error && <p className="text-sm text-red-600">{error}</p>}
-        </div>
-      </form>
-
-      {loading ? (
-        <p className="text-sm text-slate-500">Carregando...</p>
-      ) : (
-        <div className="grid md:grid-cols-2 gap-6">
-          {INCOME_GROUPS.map((g) => (
-            <IncomeGroupTable key={g.key} title={g.label} incomes={grouped[g.key]} onDelete={handleDelete} />
-          ))}
+      {antigas.length > 0 && (
+        <div className="card border-amber-200 bg-amber-50/40">
+          <p className="text-sm font-medium text-amber-800">Entradas antigas sem dono — de quem é?</p>
+          <p className="text-xs text-slate-600 mb-3">
+            No formato antigo essas entradas eram “Casa”. Diga se foi faturamento da Avaner ou dinheiro de
+            fora para o Michael ou a Jamille.
+          </p>
+          <ul className="space-y-2">
+            {antigas.map((i) => (
+              <li key={i.id} className="flex items-center justify-between gap-2 flex-wrap bg-white rounded-lg border border-amber-100 px-3 py-2">
+                <span className="text-sm">
+                  {formatBRL(Number(i.amount))}
+                  {i.note ? <span className="text-slate-400"> · {i.note}</span> : null}
+                </span>
+                <span className="flex gap-1.5">
+                  <button className="btn-secondary py-1 text-xs" onClick={() => update(i.id, { group_type: "empresa" })}>
+                    Avaner
+                  </button>
+                  <button className="btn-secondary py-1 text-xs" onClick={() => update(i.id, { group_type: "michael" })}>
+                    Michael
+                  </button>
+                  <button className="btn-secondary py-1 text-xs" onClick={() => update(i.id, { group_type: "jamille" })}>
+                    Jamille
+                  </button>
+                  <button className="text-xs text-slate-400 hover:text-red-600 px-1" onClick={() => remove(i.id)}>
+                    apagar
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
+
+      <OutrasEntradas items={outras} onAdd={add} onUpdate={update} onRemove={remove} />
     </div>
   );
 }
 
-function IncomeGroupTable({
-  title,
-  incomes,
-  onDelete,
+function OutrasEntradas({
+  items,
+  onAdd,
+  onUpdate,
+  onRemove,
 }: {
-  title: string;
-  incomes: IncomeView[];
-  onDelete: (id: string) => void;
+  items: IncomeView[];
+  onAdd: (g: IncomeGroupType, v: number, src: string | null, obs: string) => Promise<boolean>;
+  onUpdate: (id: string, patch: { amount: number }) => void;
+  onRemove: (id: string) => void;
 }) {
-  const total = incomes.reduce((sum, i) => sum + Number(i.amount), 0);
+  const [open, setOpen] = useState(false);
+  const [who, setWho] = useState<"michael" | "jamille">("michael");
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
 
   return (
-    <div className="card">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="font-medium text-slate-900">{title}</h2>
-        <span className="text-sm font-semibold text-green-700">{formatBRL(total)}</span>
-      </div>
-      <ul className="space-y-2 max-h-[420px] overflow-y-auto">
-        {incomes.map((i) => (
-          <li
-            key={i.id}
-            className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 px-3 py-2"
-          >
-            <div className="min-w-0">
-              <p className="text-sm text-slate-800">{formatBRL(Number(i.amount))}</p>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {new Date(i.income_date + "T00:00:00").toLocaleDateString("pt-BR")}
-                {i.note ? ` · ${i.note}` : ""}
-              </p>
-            </div>
-            <button
-              onClick={() => onDelete(i.id)}
-              className="text-xs text-red-500 hover:text-red-700 shrink-0"
-            >
-              Excluir
-            </button>
+    <details className="card" open={items.length > 0 || open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="text-sm font-medium text-slate-900 cursor-pointer">
+        Outras entradas (dinheiro que não vem da Avaner)
+      </summary>
+      <p className="text-xs text-slate-500 mt-1 mb-3">Ex.: aluguel recebido, venda de algo pessoal. Entra direto para a pessoa.</p>
+      <ul className="divide-y divide-slate-100 mb-3">
+        {items.map((i) => (
+          <li key={i.id} className="flex items-center justify-between py-2 text-sm">
+            <span>
+              {PEOPLE.find((p) => p.key === i.group_type)?.label}
+              {i.note ? <span className="text-slate-400"> · {i.note}</span> : null}
+            </span>
+            <span className="flex items-center gap-2">
+              <EditableMoney value={Number(i.amount)} onSave={(v) => onUpdate(i.id, { amount: v })} />
+              <button onClick={() => onRemove(i.id)} className="text-xs text-slate-400 hover:text-red-600">
+                apagar
+              </button>
+            </span>
           </li>
         ))}
-        {incomes.length === 0 && (
-          <p className="text-sm text-slate-400">Nenhuma entrada lançada neste mês.</p>
-        )}
       </ul>
-    </div>
+      <form
+        className="grid sm:grid-cols-4 gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await onAdd(who, parseMoney(amount), null, note)) {
+            setAmount("");
+            setNote("");
+          }
+        }}
+      >
+        <select className="input" value={who} onChange={(e) => setWho(e.target.value as "michael" | "jamille")}>
+          {PEOPLE.map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        <input className="input" inputMode="decimal" placeholder="Valor R$" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <input className="input" placeholder="O que é?" value={note} onChange={(e) => setNote(e.target.value)} />
+        <button className="btn-secondary">Adicionar</button>
+      </form>
+    </details>
   );
 }

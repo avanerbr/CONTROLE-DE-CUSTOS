@@ -2,9 +2,9 @@ import type {
   DreLine,
   ExpenseView,
   FinanceSettings,
-  GroupType,
-  IncomeGroupType,
   IncomeView,
+  Kind,
+  Owner,
   PaidWith,
   Person,
   RetiradaKind,
@@ -13,23 +13,28 @@ import type {
 
 // ---------- Rótulos ----------
 
-export const GROUPS: { key: GroupType; label: string; short: string; color: string; pj: boolean }[] = [
-  { key: "empresa", label: "Avaner (empresa)", short: "Avaner", color: "#16a34a", pj: true },
-  { key: "casa", label: "Casa (do casal)", short: "Casa", color: "#2563eb", pj: false },
-  { key: "michael", label: "Pessoal Michael", short: "Michael", color: "#0ea5e9", pj: false },
-  { key: "jamille", label: "Pessoal Jamille", short: "Jamille", color: "#ec4899", pj: false },
-  { key: "investimento", label: "Investimentos", short: "Investimento", color: "#a855f7", pj: false },
+export const OWNERS: { key: Owner; label: string; color: string }[] = [
+  { key: "empresa", label: "Avaner", color: "#16a34a" },
+  { key: "michael", label: "Michael", color: "#2563eb" },
+  { key: "jamille", label: "Jamille", color: "#db2777" },
 ];
 
-export function groupLabel(g: GroupType): string {
-  return GROUPS.find((x) => x.key === g)?.label ?? g;
+export function ownerLabel(o: string): string {
+  return OWNERS.find((x) => x.key === o)?.label ?? o;
 }
 
-export const INCOME_GROUPS: { key: IncomeGroupType; label: string }[] = [
-  { key: "empresa", label: "Faturamento Avaner" },
-  { key: "michael", label: "Outras rendas Michael" },
-  { key: "jamille", label: "Outras rendas Jamille" },
-  { key: "casa", label: "Outras rendas da casa" },
+/** Grupos antigos (casa/investimento) contam como Michael. */
+export function ownerOf(groupType: string): Owner {
+  if (groupType === "empresa" || groupType === "jamille") return groupType;
+  return "michael";
+}
+
+export const KINDS: { key: Kind; label: string }[] = [
+  { key: "casa", label: "Casa" },
+  { key: "pessoal", label: "Pessoal" },
+  { key: "cartao", label: "Cartão de crédito" },
+  { key: "investimento", label: "Investimento" },
+  { key: "empresa", label: "Empresa" },
 ];
 
 export const DRE_LINES: { key: DreLine; label: string }[] = [
@@ -39,34 +44,22 @@ export const DRE_LINES: { key: DreLine; label: string }[] = [
   { key: "ferramentas", label: "Sistemas e ferramentas" },
   { key: "educacao", label: "Cursos e eventos" },
   { key: "equipe", label: "Equipe e comissões" },
-  { key: "outros", label: "Outros / sem classificação" },
+  { key: "outros", label: "Outros" },
 ];
 
-export function dreLabel(l: DreLine | null): string {
-  return DRE_LINES.find((x) => x.key === (l ?? "outros"))?.label ?? "Outros";
-}
-
-export const PAID_WITH: { key: PaidWith; label: string; owner: "pj" | Person }[] = [
-  { key: "conta_pj", label: "Conta da Avaner", owner: "pj" },
-  { key: "cartao_pj", label: "Cartão da Avaner", owner: "pj" },
+export const PAID_WITH: { key: PaidWith; label: string; owner: Owner }[] = [
+  { key: "conta_pj", label: "Conta da Avaner", owner: "empresa" },
+  { key: "cartao_pj", label: "Cartão da Avaner", owner: "empresa" },
   { key: "conta_michael", label: "Conta do Michael", owner: "michael" },
   { key: "cartao_michael", label: "Cartão do Michael", owner: "michael" },
   { key: "conta_jamille", label: "Conta da Jamille", owner: "jamille" },
   { key: "cartao_jamille", label: "Cartão da Jamille", owner: "jamille" },
 ];
 
-export function paidWithLabel(p: PaidWith | null): string {
-  return PAID_WITH.find((x) => x.key === p)?.label ?? "Não informado";
-}
-
-export function paidWithOwner(p: PaidWith | null): "pj" | Person | null {
-  return PAID_WITH.find((x) => x.key === p)?.owner ?? null;
-}
-
 export const RETIRADA_KINDS: { key: RetiradaKind; label: string }[] = [
   { key: "pro_labore", label: "Pró-labore" },
   { key: "distribuicao", label: "Distribuição de lucro" },
-  { key: "reembolso", label: "Reembolso (pagou algo da empresa)" },
+  { key: "reembolso", label: "Reembolso" },
 ];
 
 export const PEOPLE: { key: Person; label: string }[] = [
@@ -74,183 +67,109 @@ export const PEOPLE: { key: Person; label: string }[] = [
   { key: "jamille", label: "Jamille" },
 ];
 
-// ---------- Mistura PF x PJ ----------
+export const INCOME_SOURCES = ["Yamaha", "HS Consórcios", "Outros"];
 
-/** Despesa da empresa paga com dinheiro pessoal: a empresa deve devolver. */
-export function isCompanyPaidByPerson(e: ExpenseView): boolean {
-  const owner = paidWithOwner(e.paid_with);
-  return e.group_type === "empresa" && (owner === "michael" || owner === "jamille");
-}
+// ---------- Números ----------
 
-/** Conta pessoal paga com dinheiro da empresa: mistura (vira retirada). */
-export function isPersonalPaidByCompany(e: ExpenseView): boolean {
-  return e.group_type !== "empresa" && paidWithOwner(e.paid_with) === "pj";
-}
-
-// ---------- DRE ----------
-
-export interface CompanyDre {
-  faturamento: number;
-  impostos: number;
-  impostosEstimado: boolean;
-  custos: { key: DreLine; label: string; value: number }[];
-  custosTotal: number;
-  resultadoOperacional: number;
-  proLabore: { michael: number; jamille: number };
-  reserva: number;
-  lucroDisponivel: number;
-  distribuicao: { michael: number; jamille: number };
-  reembolsosPagos: number;
-  fica: number;
-  margem: number;
-  devendoReembolso: number;
-  pessoalPagoPelaEmpresa: number;
-}
-
-export interface PersonDre {
-  person: Person;
-  proLabore: number;
-  distribuicao: number;
-  reembolsos: number;
-  outrasRendas: number;
-  entradas: number;
-  parteCasa: number;
-  pessoal: number;
-  investimentos: number;
-  saidas: number;
-  sobra: number;
-  pagoPelaEmpresa: number;
-}
-
-export interface DreInput {
-  expenses: ExpenseView[];
-  incomes: IncomeView[];
-  retiradas: RetiradaView[];
-  settings: FinanceSettings;
-  /** quantos meses os dados cobrem (para mostrar média); 1 = mês único */
-  months: number;
-  /** usar valores planejados de pró-labore/distribuição em vez dos lançados */
-  usePlanned?: boolean;
+/** Lê valores digitados no jeito brasileiro ("12.000,50") ou com ponto decimal ("12000.50"). */
+export function parseMoney(input: string | number | null | undefined): number {
+  if (typeof input === "number") return isNaN(input) ? 0 : input;
+  if (!input) return 0;
+  let s = String(input).replace(/R\$|\s/g, "");
+  if (s.includes(",")) {
+    s = s.replace(/\./g, "").replace(",", ".");
+  } else if ((s.match(/\./g) ?? []).length > 1) {
+    s = s.replace(/\./g, "");
+  } else if (/^\d{1,3}\.\d{3}$/.test(s)) {
+    // "12.000" = doze mil
+    s = s.replace(".", "");
+  }
+  const n = Number(s);
+  return isNaN(n) ? 0 : n;
 }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const amt = (x: { amount: number }) => Number(x.amount);
 
-export function computeDre(input: DreInput): { company: CompanyDre; people: PersonDre[] } {
-  const { expenses, incomes, retiradas, settings, months } = input;
-  const n = Math.max(1, months);
-  const div = (v: number) => v / n;
+// ---------- Mistura PF x PJ ----------
 
-  const faturamento = div(sum(incomes.filter((i) => i.group_type === "empresa").map((i) => Number(i.amount))));
-
-  const empresa = expenses.filter((e) => e.group_type === "empresa");
-  let impostos = div(sum(empresa.filter((e) => e.dre_line === "impostos").map((e) => Number(e.amount))));
-  let impostosEstimado = false;
-  if (impostos === 0 && faturamento > 0) {
-    impostos = (faturamento * Number(settings.aliquota_simples)) / 100;
-    impostosEstimado = true;
-  }
-
-  const custos = DRE_LINES.filter((l) => l.key !== "impostos").map((l) => ({
-    key: l.key,
-    label: l.label,
-    value: div(
-      sum(
-        empresa
-          .filter((e) => (e.dre_line ?? "outros") === l.key)
-          .map((e) => Number(e.amount))
-      )
-    ),
-  }));
-  const custosTotal = sum(custos.map((c) => c.value));
-  const resultadoOperacional = faturamento - impostos - custosTotal;
-
-  const ret = (person: Person, kind: RetiradaKind) =>
-    div(sum(retiradas.filter((r) => r.person === person && r.kind === kind).map((r) => Number(r.amount))));
-
-  const proLabore = input.usePlanned
-    ? { michael: Number(settings.pro_labore_michael), jamille: Number(settings.pro_labore_jamille) }
-    : { michael: ret("michael", "pro_labore"), jamille: ret("jamille", "pro_labore") };
-  const distribuicao = input.usePlanned
-    ? { michael: Number(settings.distribuicao_michael), jamille: Number(settings.distribuicao_jamille) }
-    : { michael: ret("michael", "distribuicao"), jamille: ret("jamille", "distribuicao") };
-
-  const aposProLabore = resultadoOperacional - proLabore.michael - proLabore.jamille;
-  const reserva = aposProLabore > 0 ? (aposProLabore * Number(settings.reserva_pct)) / 100 : 0;
-  const lucroDisponivel = aposProLabore - reserva;
-  const reembolsosPagos = input.usePlanned ? 0 : ret("michael", "reembolso") + ret("jamille", "reembolso");
-  const fica = lucroDisponivel - distribuicao.michael - distribuicao.jamille;
-
-  const devendoReembolso = div(
-    sum(expenses.filter((e) => isCompanyPaidByPerson(e) && !e.reimbursed).map((e) => Number(e.amount)))
-  );
-  const pessoalPagoPelaEmpresa = div(
-    sum(expenses.filter(isPersonalPaidByCompany).map((e) => Number(e.amount)))
-  );
-
-  const company: CompanyDre = {
-    faturamento,
-    impostos,
-    impostosEstimado,
-    custos,
-    custosTotal,
-    resultadoOperacional,
-    proLabore,
-    reserva,
-    lucroDisponivel,
-    distribuicao,
-    reembolsosPagos,
-    fica,
-    margem: faturamento > 0 ? resultadoOperacional / faturamento : 0,
-    devendoReembolso,
-    pessoalPagoPelaEmpresa,
-  };
-
-  const splitM = Number(settings.casa_split_michael_pct) / 100;
-  const casaTotal = div(sum(expenses.filter((e) => e.group_type === "casa").map((e) => Number(e.amount))));
-  const invTotal = div(sum(expenses.filter((e) => e.group_type === "investimento").map((e) => Number(e.amount))));
-  const casaRendas = div(sum(incomes.filter((i) => i.group_type === "casa").map((i) => Number(i.amount))));
-
-  const people: PersonDre[] = (["michael", "jamille"] as Person[]).map((p) => {
-    const share = p === "michael" ? splitM : 1 - splitM;
-    const reembolsos = input.usePlanned ? 0 : ret(p, "reembolso");
-    const outrasRendas =
-      div(sum(incomes.filter((i) => i.group_type === p).map((i) => Number(i.amount)))) + casaRendas * share;
-    const entradas = proLabore[p] + distribuicao[p] + reembolsos + outrasRendas;
-    const parteCasa = casaTotal * share;
-    const pessoal = div(sum(expenses.filter((e) => e.group_type === p).map((e) => Number(e.amount))));
-    const investimentos = invTotal * share;
-    const saidas = parteCasa + pessoal + investimentos;
-    const pagoPelaEmpresa = div(
-      sum(
-        expenses
-          .filter(isPersonalPaidByCompany)
-          .map((e) => {
-            if (e.group_type === p) return Number(e.amount);
-            if (e.group_type === "casa" || e.group_type === "investimento") return Number(e.amount) * share;
-            return 0;
-          })
-      )
-    );
-    return {
-      person: p,
-      proLabore: proLabore[p],
-      distribuicao: distribuicao[p],
-      reembolsos,
-      outrasRendas,
-      entradas,
-      parteCasa,
-      pessoal,
-      investimentos,
-      saidas,
-      sobra: entradas - saidas,
-      pagoPelaEmpresa,
-    };
-  });
-
-  return { company, people };
+/** De quem saiu o dinheiro não bate com o dono da conta. */
+export function mixLabel(e: ExpenseView): string | null {
+  const payer = PAID_WITH.find((p) => p.key === e.paid_with)?.owner;
+  const owner = ownerOf(e.group_type);
+  if (!payer || payer === owner) return null;
+  if (owner === "empresa") return e.reimbursed ? "Reembolsado" : `Avaner deve a ${ownerLabel(payer)}`;
+  if (payer === "empresa") return "Pago pela Avaner";
+  return `Pago por ${ownerLabel(payer)}`;
 }
 
-/** Fator R do Simples: folha (inclui pró-labore) dos últimos 12 meses / faturamento dos últimos 12 meses. */
+// ---------- Resultado do mês ----------
+
+export interface MonthResult {
+  faturamento: number;
+  impostosLancados: number;
+  impostosEstimados: number;
+  impostos: number;
+  custosAvaner: number;
+  resultadoOperacao: number;
+  proLabore: Record<Person, number>;
+  distribuicao: Record<Person, number>;
+  reembolso: Record<Person, number>;
+  reserva: number;
+  ficaNaAvaner: number;
+  pessoa: Record<Person, { entra: number; sai: number; sobra: number; outrasRendas: number }>;
+}
+
+export function computeMonth(
+  expenses: ExpenseView[],
+  incomes: IncomeView[],
+  retiradas: RetiradaView[],
+  settings: FinanceSettings
+): MonthResult {
+  const faturamento = sum(incomes.filter((i) => i.group_type === "empresa").map(amt));
+  const avaner = expenses.filter((e) => ownerOf(e.group_type) === "empresa");
+  const impostosLancados = sum(avaner.filter((e) => e.dre_line === "impostos").map(amt));
+  const impostosEstimados = (faturamento * Number(settings.aliquota_simples)) / 100;
+  const impostos = impostosLancados > 0 ? impostosLancados : impostosEstimados;
+  const custosAvaner = sum(avaner.filter((e) => e.dre_line !== "impostos").map(amt));
+  const resultadoOperacao = faturamento - impostos - custosAvaner;
+
+  const ret = (p: Person, k: RetiradaKind) =>
+    sum(retiradas.filter((r) => r.person === p && r.kind === k).map(amt));
+  const proLabore = { michael: ret("michael", "pro_labore"), jamille: ret("jamille", "pro_labore") };
+  const distribuicao = { michael: ret("michael", "distribuicao"), jamille: ret("jamille", "distribuicao") };
+  const reembolso = { michael: ret("michael", "reembolso"), jamille: ret("jamille", "reembolso") };
+
+  const aposProLabore = resultadoOperacao - proLabore.michael - proLabore.jamille;
+  const reserva = aposProLabore > 0 ? (aposProLabore * Number(settings.reserva_pct)) / 100 : 0;
+  const ficaNaAvaner =
+    aposProLabore - reserva - distribuicao.michael - distribuicao.jamille - reembolso.michael - reembolso.jamille;
+
+  const pessoa = {} as MonthResult["pessoa"];
+  for (const p of ["michael", "jamille"] as Person[]) {
+    const outrasRendas = sum(incomes.filter((i) => i.group_type === p).map(amt));
+    const entra = proLabore[p] + distribuicao[p] + reembolso[p] + outrasRendas;
+    const sai = sum(expenses.filter((e) => ownerOf(e.group_type) === p).map(amt));
+    pessoa[p] = { entra, sai, sobra: entra - sai, outrasRendas };
+  }
+
+  return {
+    faturamento,
+    impostosLancados,
+    impostosEstimados,
+    impostos,
+    custosAvaner,
+    resultadoOperacao,
+    proLabore,
+    distribuicao,
+    reembolso,
+    reserva,
+    ficaNaAvaner,
+    pessoa,
+  };
+}
+
+/** Fator R do Simples: pró-labore (folha) ÷ faturamento. */
 export function fatorR(proLaboreMensalTotal: number, faturamentoMensal: number): number {
   if (faturamentoMensal <= 0) return 0;
   return proLaboreMensalTotal / faturamentoMensal;

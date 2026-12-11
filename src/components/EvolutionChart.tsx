@@ -1,62 +1,31 @@
 "use client";
 
-import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatBRL } from "@/lib/utils";
-
-import { GROUPS } from "@/lib/finance";
 
 export interface EvolutionPoint {
   label: string;
-  empresa: number;
-  casa: number;
+  faturamento: number;
+  avaner: number;
   michael: number;
   jamille: number;
-  investimento: number;
-  total: number;
 }
 
+/** Por mês: quanto a Avaner faturou e quanto sobrou para a Avaner, o Michael e a Jamille. */
 export default function EvolutionChart({ data }: { data: EvolutionPoint[] }) {
   return (
-    <ResponsiveContainer width="100%" height={300}>
-      <LineChart data={data} margin={{ top: 10, right: 20, left: 0, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-        <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-        <YAxis
-          tick={{ fontSize: 12 }}
-          tickFormatter={(v) => v.toLocaleString("pt-BR", { notation: "compact" })}
-        />
+    <ResponsiveContainer width="100%" height={260}>
+      <BarChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+        <YAxis tick={{ fontSize: 11 }} tickFormatter={(v) => v.toLocaleString("pt-BR", { notation: "compact" })} />
         <Tooltip formatter={(value: number) => formatBRL(value)} />
-        <Legend />
-        {GROUPS.map((g) => (
-          <Line
-            key={g.key}
-            type="monotone"
-            dataKey={g.key}
-            name={g.short}
-            stroke={g.color}
-            strokeWidth={2}
-            dot={{ r: 3 }}
-          />
-        ))}
-        <Line
-          type="monotone"
-          dataKey="total"
-          name="Total"
-          stroke="#0f172a"
-          strokeWidth={2}
-          strokeDasharray="4 4"
-          dot={false}
-        />
-      </LineChart>
+        <Legend wrapperStyle={{ fontSize: 12 }} />
+        <Bar dataKey="faturamento" name="Faturamento" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+        <Bar dataKey="avaner" name="Fica na Avaner" fill="#16a34a" radius={[4, 4, 0, 0]} />
+        <Bar dataKey="michael" name="Sobra Michael" fill="#2563eb" radius={[4, 4, 0, 0]} />
+        <Bar dataKey="jamille" name="Sobra Jamille" fill="#db2777" radius={[4, 4, 0, 0]} />
+      </BarChart>
     </ResponsiveContainer>
   );
 }

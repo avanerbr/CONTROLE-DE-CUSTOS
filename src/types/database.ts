@@ -1,6 +1,9 @@
-export type GroupType = "empresa" | "casa" | "michael" | "jamille" | "investimento";
-export type IncomeGroupType = "empresa" | "casa" | "michael" | "jamille";
+// Quem paga a conta. "casa" e "investimento" são grupos antigos (mantidos só por compatibilidade).
+export type GroupType = "empresa" | "michael" | "jamille" | "casa" | "investimento";
+export type Owner = "empresa" | "michael" | "jamille";
+export type IncomeGroupType = "empresa" | "michael" | "jamille" | "casa";
 export type Person = "michael" | "jamille";
+export type Kind = "empresa" | "casa" | "pessoal" | "cartao" | "investimento";
 export type DreLine =
   | "impostos"
   | "operacao"
@@ -27,48 +30,40 @@ export interface Category {
   archived: boolean;
   dre_line: DreLine | null;
   budget: number | null;
+  kind: Kind | null;
   created_by: string | null;
   created_at: string;
 }
 
-export interface Expense {
+export interface ExpenseView {
   id: string;
   category_id: string;
   amount: number;
   expense_date: string; // yyyy-mm-dd
+  month_ref: string;
   paid: boolean;
   note: string | null;
   where_to_pay: string | null;
   paid_with: PaidWith | null;
   reimbursed: boolean;
-  created_by: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ExpenseView extends Expense {
-  month_ref: string;
   category_name: string;
   group_type: GroupType;
   color: string;
   recurring: boolean;
   dre_line: DreLine | null;
   budget: number | null;
+  kind: Kind | null;
+  archived: boolean;
 }
 
-export interface Income {
+export interface IncomeView {
   id: string;
   group_type: IncomeGroupType;
   amount: number;
   income_date: string;
-  note: string | null;
-  created_by: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface IncomeView extends Income {
   month_ref: string;
+  note: string | null;
+  source: string | null;
 }
 
 export interface RetiradaView {
@@ -79,6 +74,7 @@ export interface RetiradaView {
   withdrawal_date: string;
   month_ref: string;
   note: string | null;
+  paid: boolean;
 }
 
 export interface FinanceSettings {
