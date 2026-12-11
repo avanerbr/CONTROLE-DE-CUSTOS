@@ -7,7 +7,7 @@ import { StepHeader } from "@/components/ui";
 import { currentMonthRef, formatBRL } from "@/lib/utils";
 import { useMonthData } from "@/lib/useFinanceData";
 import { moveCategory } from "@/lib/actions";
-import { OWNERS, computeMonth, ownerOf } from "@/lib/finance";
+import { DRE_LINES, KINDS, OWNERS, computeMonth, ownerOf } from "@/lib/finance";
 import type { ExpenseView, Owner, Person } from "@/types/database";
 
 export default function ContasPage() {
@@ -36,10 +36,31 @@ export default function ContasPage() {
 
   const header = (o: Owner) => {
     if (o === "empresa") {
-      return { entra: r.faturamento, sai: r.faturamento - r.ficaNaAvaner, sobra: r.ficaNaAvaner, entraLabel: "Faturamento" };
+      const pl = r.proLabore.michael + r.proLabore.jamille;
+      const saidas = r.impostos + r.custosAvaner + pl;
+      return { a: ["Faturamento", r.faturamento], b: ["Saídas", saidas], c: ["Lucro", r.faturamento - saidas], limit: r.faturamento, used: saidas };
     }
     const p = r.pessoa[o as Person];
-    return { entra: p.entra, sai: p.sai, sobra: p.sobra, entraLabel: "Recebe" };
+    const livre = p.entra - p.sai;
+    return {
+      a: ["Recebe", p.entra],
+      b: ["Contas", p.sai],
+      c: [livre >= 0 ? "Ainda pode gastar" : "Passou do limite", livre],
+      limit: p.entra,
+      used: p.sai,
+    };
+  };
+
+  /** Agrupa os cartões: Avaner pelas linhas do DRE; pessoas por tipo (casa, cartão...). */
+  const groupsOf = (o: Owner, items: ExpenseView[]) => {
+    const defs =
+      o === "empresa"
+        ? DRE_LINES.map((l) => ({ key: l.key as string, label: l.key === "impostos" ? "Simples Nacional" : l.label }))
+        : KINDS.filter((k) => k.key !== "empresa").map((k) => ({ key: k.key as string, label: k.label }));
+    const keyOf = (e: ExpenseView) => (o === "empresa" ? e.dre_line ?? "outros" : e.kind && e.kind !== "empresa" ? e.kind : "pessoal");
+    return defs
+      .map((d) => ({ ...d, items: items.filter((e) => keyOf(e) === d.key) }))
+      .filter((g) => g.items.length > 0);
   };
 
   return (
@@ -47,7 +68,7 @@ export default function ContasPage() {
       <StepHeader
         step={3}
         title="Contas de cada um"
-        subtitle="Cada conta mora na coluna de quem paga. Arraste um cartão para outra coluna para trocar o dono (vale para todos os meses daquela conta). Clique no valor para editar e no quadrado para marcar como pago."
+        subtitle="Cada um paga as suas contas com o pró-labore — a barra mostra quanto do limite já foi. Arraste um cartão para outra coluna para trocar quem paga. Clique no valor para editar e no quadrado para marcar como pago."
         right={<MonthPicker value={month} onChange={setMonth} />}
         prev={{ href: "/empresa", label: "Passo 2: Avaner" }}
         next={{ href: "/dashboard", label: "Ver resumo" }}
@@ -84,17 +105,31 @@ export default function ContasPage() {
                   </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 mt-2 text-center">
-                  <Stat label={h.entraLabel} v={h.entra} tone="text-green-700" />
-                  <Stat label="Sai" v={h.sai} tone="text-slate-700" />
-                  <Stat label="Sobra" v={h.sobra} tone={h.sobra < 0 ? "text-red-600" : "text-slate-900"} strong />
+                  <Stat label={h.a[0] as string} v={h.a[1] as number} tone="text-green-700" />
+                  <Stat label={h.b[0] as string} v={h.b[1] as number} tone="text-slate-700" />
+                  <Stat
+                    label={h.c[0] as string}
+                    v={h.c[1] as number}
+                    tone={(h.c[1] as number) < 0 ? "text-red-600" : "text-slate-900"}
+                    strong
+                  />
                 </div>
+                <UsageBar used={h.used} limit={h.limit} />
               </div>
 
               <FlowNote owner={o.key} r={r} />
 
-              <div className="space-y-1.5">
-                {items.map((e: ExpenseView) => (
-                  <BillCard key={e.id} e={e} onChanged={reload} draggable />
+              <div className="space-y-3">
+                {groupsOf(o.key, items).map((g) => (
+                  <div key={g.key} className="space-y-1.5">
+                    <div className="flex items-center justify-between px-1 text-[11px] font-medium uppercase tracking-wide text-slate-400">
+                      <span>{g.label}</span>
+                      <span>{formatBRL(g.items.reduce((s, e) => s + Number(e.amount), 0))}</span>
+                    </div>
+                    {g.items.map((e: ExpenseView) => (
+                      <BillCard key={e.id} e={e} onChanged={reload} draggable />
+                    ))}
+                  </div>
                 ))}
                 {items.length === 0 && !loading && (
                   <p className="text-sm text-slate-400 text-center py-4">Nenhuma conta neste mês.</p>
@@ -113,6 +148,20 @@ export default function ContasPage() {
         })}
       </div>
       {loading && <p className="text-xs text-slate-400">Atualizando...</p>}
+    </div>
+  );
+}
+
+function UsageBar({ used, limit }: { used: number; limit: number }) {
+  if (limit <= 0) return null;
+  const ratio = used / limit;
+  const color = ratio > 1 ? "bg-red-500" : ratio > 0.85 ? "bg-amber-500" : "bg-green-600";
+  return (
+    <div className="mt-3">
+      <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+        <div className={`h-full ${color}`} style={{ width: `${Math.min(100, ratio * 100)}%` }} />
+      </div>
+      <p className="text-[10px] text-slate-400 mt-1 text-right">{Math.round(ratio * 100)}% usado</p>
     </div>
   );
 }

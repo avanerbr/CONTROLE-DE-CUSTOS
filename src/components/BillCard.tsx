@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Category, DreLine, ExpenseView, Kind, Owner, PaidWith } from "@/types/database";
 import { DRE_LINES, KINDS, OWNERS, PAID_WITH, mixLabel, ownerOf, parseMoney } from "@/lib/finance";
 import { addBill, deleteExpense, moveCategory, updateCategory, updateExpense } from "@/lib/actions";
-import { EditableMoney, EditableText, PaidCheck } from "@/components/ui";
+import { EditableMoney, EditableText, MoneyInput, PaidCheck, formatNumber } from "@/components/ui";
 
 /** Um cartão de conta do mês: nome, valor, pago e (no ⋯) os detalhes. */
 export default function BillCard({
@@ -158,10 +158,11 @@ export default function BillCard({
             <input
               className="sel w-28"
               inputMode="decimal"
-              defaultValue={e.budget ? String(e.budget).replace(".", ",") : ""}
-              placeholder="sem teto"
+              defaultValue={e.budget ? formatNumber(Number(e.budget)) : ""}
+              placeholder="R$ sem teto"
               onBlur={(ev) => {
                 const n = parseMoney(ev.target.value);
+                ev.target.value = n > 0 ? formatNumber(n) : "";
                 const next = n > 0 ? n : null;
                 if (next !== (e.budget ? Number(e.budget) : null)) run(updateCategory(e.category_id, { budget: next }));
               }}
@@ -300,13 +301,7 @@ export function AddBill({
         ))}
       </datalist>
       <div className="flex items-center gap-2">
-        <input
-          className="input py-1.5"
-          inputMode="decimal"
-          placeholder="Valor R$"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-        />
+        <MoneyInput value={amount} onChange={setAmount} className="flex-1" />
         <label className="flex items-center gap-1 text-xs text-slate-500 whitespace-nowrap">
           <input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} />
           todo mês

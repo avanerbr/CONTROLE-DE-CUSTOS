@@ -3,10 +3,10 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import MonthPicker from "@/components/MonthPicker";
-import { EditableMoney, StepHeader } from "@/components/ui";
+import { EditableMoney, MoneyInput, StepHeader } from "@/components/ui";
 import { currentMonthRef, formatBRL, formatMonthLabel } from "@/lib/utils";
 import { useMonthData } from "@/lib/useFinanceData";
-import { INCOME_SOURCES, PEOPLE, parseMoney } from "@/lib/finance";
+import { PEOPLE, parseMoney } from "@/lib/finance";
 import type { IncomeGroupType, IncomeView } from "@/types/database";
 
 function todayIn(month: string) {
@@ -18,7 +18,6 @@ export default function FaturamentoPage() {
   const [month, setMonth] = useState(currentMonthRef());
   const { incomes, settings, loading, error, reload } = useMonthData(month);
 
-  const [source, setSource] = useState(INCOME_SOURCES[0]);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
@@ -69,7 +68,7 @@ export default function FaturamentoPage() {
       <StepHeader
         step={1}
         title="Faturamento da Avaner"
-        subtitle="Tudo começa aqui: lance o que a Avaner recebeu no mês (comissões Yamaha, HS...). Pró-labore não entra aqui — ele sai da Avaner no passo 2."
+        subtitle="Tudo começa aqui: cada valor que cair na conta da Avaner, lance aqui. Pró-labore não entra aqui — ele sai da Avaner no passo 2."
         right={<MonthPicker value={month} onChange={setMonth} />}
         next={{ href: "/empresa", label: "Passo 2: Avaner" }}
       />
@@ -96,38 +95,18 @@ export default function FaturamentoPage() {
           className="card md:col-span-2 space-y-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await add("empresa", parseMoney(amount), source, note)) {
+            if (await add("empresa", parseMoney(amount), null, note)) {
               setAmount("");
               setNote("");
             }
           }}
         >
-          <p className="text-sm font-medium text-slate-900">Lançar entrada</p>
-          <div className="flex flex-wrap gap-2">
-            {INCOME_SOURCES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setSource(s)}
-                className={`px-3 py-1.5 rounded-lg text-sm border ${
-                  source === s ? "bg-slate-900 text-white border-slate-900" : "border-slate-200 text-slate-600"
-                }`}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
+          <p className="text-sm font-medium text-slate-900">Caiu dinheiro na conta da Avaner? Lance aqui</p>
           <div className="grid sm:grid-cols-3 gap-2">
-            <input
-              className="input"
-              inputMode="decimal"
-              placeholder="Valor R$"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
+            <MoneyInput value={amount} onChange={setAmount} />
             <input
               className="input sm:col-span-2"
-              placeholder="Observação (ex.: comissão grupo 11.000)"
+              placeholder="Observação (opcional)"
               value={note}
               onChange={(e) => setNote(e.target.value)}
             />
@@ -153,8 +132,7 @@ export default function FaturamentoPage() {
               <li key={i.id} className="flex items-center justify-between gap-3 py-2">
                 <div className="min-w-0">
                   <p className="text-sm text-slate-800">
-                    {i.source ?? "Entrada"}
-                    {i.note ? <span className="text-slate-400"> · {i.note}</span> : null}
+                    {i.note || "Entrada na conta da Avaner"}
                   </p>
                   <p className="text-xs text-slate-400">
                     {new Date(i.income_date + "T00:00:00").toLocaleDateString("pt-BR")}
@@ -266,7 +244,7 @@ function OutrasEntradas({
             </option>
           ))}
         </select>
-        <input className="input" inputMode="decimal" placeholder="Valor R$" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <MoneyInput value={amount} onChange={setAmount} />
         <input className="input" placeholder="O que é?" value={note} onChange={(e) => setNote(e.target.value)} />
         <button className="btn-secondary">Adicionar</button>
       </form>

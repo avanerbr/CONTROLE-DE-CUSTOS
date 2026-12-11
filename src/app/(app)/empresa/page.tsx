@@ -5,7 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import MonthPicker from "@/components/MonthPicker";
 import BillCard, { AddBill } from "@/components/BillCard";
-import { EditableMoney, PaidCheck, StepHeader } from "@/components/ui";
+import { EditableMoney, MoneyInput, PaidCheck, StepHeader, formatNumber } from "@/components/ui";
 import { currentMonthRef, formatBRL, formatMonthLabel } from "@/lib/utils";
 import { useMonthData } from "@/lib/useFinanceData";
 import { addBill, upsertRetirada } from "@/lib/actions";
@@ -57,7 +57,7 @@ export default function EmpresaPage() {
             </Link>
           </Line>
 
-          <Section title="(−) Impostos" total={r.impostos}>
+          <Section title="(−) Simples Nacional (DAS)" total={r.impostos}>
             {impostos.map((e) => (
               <BillCard key={e.id} e={e} onChanged={reload} />
             ))}
@@ -310,7 +310,7 @@ function ExtraRetirada({ month, onChanged }: { month: string; onChanged: () => v
         <option value="michael">Michael</option>
         <option value="jamille">Jamille</option>
       </select>
-      <input className="sel w-28" inputMode="decimal" placeholder="Valor R$" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <MoneyInput value={amount} onChange={setAmount} className="w-40" />
       <button className="btn-primary py-1 text-xs">Lançar</button>
       <button type="button" className="text-xs text-slate-500" onClick={() => setOpen(false)}>
         cancelar
@@ -342,21 +342,29 @@ function PadraoCard({
   const pl = Number(settings.pro_labore_michael) + Number(settings.pro_labore_jamille);
   const fr = fatorR(pl, base);
 
-  const field = (label: string, key: keyof FinanceSettings, suffix = "") => (
+  const field = (label: string, key: keyof FinanceSettings, kind: "money" | "pct") => (
     <div className="flex items-center justify-between gap-2">
       <span className="text-sm text-slate-600">{label}</span>
-      <span className="flex items-center gap-1">
+      <span className="relative">
+        {kind === "money" && (
+          <span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">R$</span>
+        )}
         <input
           key={`${key}-${settings[key]}`}
-          className="rounded-md border border-slate-200 px-2 py-1 text-sm text-right w-28"
+          className={`rounded-md border border-slate-200 py-1 text-sm text-right w-36 ${kind === "money" ? "pl-7 pr-2" : "pl-2 pr-6"}`}
           inputMode="decimal"
-          defaultValue={settings[key] == null ? "" : String(settings[key]).replace(".", ",")}
+          defaultValue={
+            settings[key] == null ? "" : kind === "money" ? formatNumber(Number(settings[key])) : String(settings[key]).replace(".", ",")
+          }
           onBlur={(e) => {
             const v = parseMoney(e.target.value);
+            if (kind === "money") e.target.value = v ? formatNumber(v) : "";
             if (v !== Number(settings[key] ?? 0)) save({ [key]: v } as Partial<FinanceSettings>);
           }}
         />
-        {suffix && <span className="text-xs text-slate-400 w-3">{suffix}</span>}
+        {kind === "pct" && (
+          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400 pointer-events-none">%</span>
+        )}
       </span>
     </div>
   );
@@ -370,12 +378,12 @@ function PadraoCard({
       <p className="text-xs text-slate-500">
         O pró-labore de cada mês já entra com esses valores. Mudou aqui, vale a partir do próximo lançamento.
       </p>
-      {field("Pró-labore Michael", "pro_labore_michael", "")}
-      {field("Pró-labore Jamille", "pro_labore_jamille", "")}
+      {field("Pró-labore Michael", "pro_labore_michael", "money")}
+      {field("Pró-labore Jamille", "pro_labore_jamille", "money")}
       <div className="border-t border-slate-100 pt-3 space-y-3">
-        {field("Faturamento médio/mês", "faturamento_medio")}
-        {field("Alíquota do Simples", "aliquota_simples", "%")}
-        {field("Reserva da empresa", "reserva_pct", "%")}
+        {field("Faturamento médio/mês", "faturamento_medio", "money")}
+        {field("Alíquota do Simples", "aliquota_simples", "pct")}
+        {field("Reserva da empresa", "reserva_pct", "pct")}
       </div>
       <div className={`rounded-lg px-3 py-2 text-xs ${fr >= 0.28 ? "bg-green-50 text-green-800" : "bg-amber-50 text-amber-800"}`}>
         <strong>Fator R: {pct(fr)}</strong>{" "}

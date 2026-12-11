@@ -6,7 +6,7 @@ import MonthPicker from "@/components/MonthPicker";
 import EvolutionChart from "@/components/EvolutionChart";
 import { currentMonthRef, formatBRL, formatMonthLabel, lastNMonths } from "@/lib/utils";
 import { useMonthData, useRangeData } from "@/lib/useFinanceData";
-import { computeMonth, mixLabel, ownerLabel, ownerOf } from "@/lib/finance";
+import { computeMonth, mixLabel, ownerLabel, ownerOf, pct } from "@/lib/finance";
 
 export default function ResumoPage() {
   const [month, setMonth] = useState(currentMonthRef());
@@ -25,17 +25,20 @@ export default function ResumoPage() {
           hist.retiradas.filter((t) => t.month_ref === m),
           settings
         );
+        const pl = x.proLabore.michael + x.proLabore.jamille;
+        const despesas = x.impostos + x.custosAvaner + pl;
         return {
           label: formatMonthLabel(m),
           faturamento: x.faturamento,
-          avaner: x.ficaNaAvaner,
-          michael: x.pessoa.michael.sobra,
-          jamille: x.pessoa.jamille.sobra,
+          despesas,
+          lucro: x.faturamento - despesas,
         };
       }),
     [months, hist, settings]
   );
 
+  const proLabores = r.proLabore.michael + r.proLabore.jamille;
+  const lucro = r.resultadoOperacao - proLabores;
   const pagas = expenses.filter((e) => e.paid).length;
   const proLancado = retiradas.some((x) => x.kind === "pro_labore");
   const proPago = retiradas.filter((x) => x.kind === "pro_labore").every((x) => x.paid) && proLancado;
@@ -47,7 +50,7 @@ export default function ResumoPage() {
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-xl font-semibold text-slate-900">Resumo</h1>
-          <p className="text-sm text-slate-500">Como fechou o mês para a Avaner, o Michael e a Jamille.</p>
+          <p className="text-sm text-slate-500">Quanto a Avaner faturou, gastou e lucrou no mês.</p>
         </div>
         <MonthPicker value={month} onChange={setMonth} />
       </div>
@@ -81,10 +84,27 @@ export default function ResumoPage() {
       {loading ? (
         <p className="text-sm text-slate-500">Carregando...</p>
       ) : (
-        <div className="grid md:grid-cols-3 gap-4">
-          <BigCard title="Fica na Avaner" color="#16a34a" entra={r.faturamento} sai={r.faturamento - r.ficaNaAvaner} sobra={r.ficaNaAvaner} entraLabel="Faturou" />
-          <BigCard title="Sobra do Michael" color="#2563eb" entra={r.pessoa.michael.entra} sai={r.pessoa.michael.sai} sobra={r.pessoa.michael.sobra} entraLabel="Recebeu" />
-          <BigCard title="Sobra da Jamille" color="#db2777" entra={r.pessoa.jamille.entra} sai={r.pessoa.jamille.sai} sobra={r.pessoa.jamille.sobra} entraLabel="Recebeu" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <NumberCard title="Faturamento" v={r.faturamento} tone="text-green-700" hint="O que caiu na conta" />
+          <NumberCard
+            title="Despesas da Avaner"
+            v={r.impostos + r.custosAvaner}
+            tone="text-red-600"
+            hint={`Simples ${formatBRL(r.impostos)} + operação ${formatBRL(r.custosAvaner)}`}
+          />
+          <NumberCard
+            title="Pró-labores"
+            v={proLabores}
+            tone="text-slate-800"
+            hint={`Michael ${formatBRL(r.proLabore.michael)} · Jamille ${formatBRL(r.proLabore.jamille)}`}
+          />
+          <NumberCard
+            title="Lucro do mês"
+            v={lucro}
+            tone={lucro < 0 ? "text-red-600" : "text-slate-900"}
+            hint={r.faturamento > 0 ? `Margem de ${pct(lucro / r.faturamento)}` : "Lance o faturamento"}
+            strong
+          />
         </div>
       )}
 
@@ -126,7 +146,8 @@ export default function ResumoPage() {
       )}
 
       <div className="card">
-        <p className="text-sm font-medium text-slate-900 mb-2">Últimos 12 meses</p>
+        <p className="text-sm font-medium text-slate-900">Últimos 12 meses</p>
+        <p className="text-xs text-slate-500 mb-2">Faturamento, despesas da Avaner (já com os pró-labores) e o lucro que sobra.</p>
         <EvolutionChart data={chart} />
       </div>
     </div>
@@ -151,36 +172,24 @@ function StepLink({ n, href, title, text, done }: { n: number; href: string; tit
   );
 }
 
-function BigCard({
+function NumberCard({
   title,
-  color,
-  entra,
-  sai,
-  sobra,
-  entraLabel,
+  v,
+  tone,
+  hint,
+  strong,
 }: {
   title: string;
-  color: string;
-  entra: number;
-  sai: number;
-  sobra: number;
-  entraLabel: string;
+  v: number;
+  tone: string;
+  hint: string;
+  strong?: boolean;
 }) {
   return (
-    <div className="card">
-      <p className="text-xs font-medium text-slate-500 flex items-center gap-2">
-        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
-        {title}
-      </p>
-      <p className={`text-3xl font-semibold mt-1 ${sobra < 0 ? "text-red-600" : "text-slate-900"}`}>{formatBRL(sobra)}</p>
-      <div className="flex justify-between text-xs text-slate-500 mt-3">
-        <span>
-          {entraLabel} <span className="text-green-700 font-medium">{formatBRL(entra)}</span>
-        </span>
-        <span>
-          Gastou <span className="text-slate-800 font-medium">{formatBRL(sai)}</span>
-        </span>
-      </div>
+    <div className={`card ${strong ? "ring-1 ring-slate-900/10" : ""}`}>
+      <p className="text-xs font-medium text-slate-500">{title}</p>
+      <p className={`text-2xl font-semibold mt-1 ${tone}`}>{formatBRL(v)}</p>
+      <p className="text-[11px] text-slate-400 mt-1 truncate">{hint}</p>
     </div>
   );
 }

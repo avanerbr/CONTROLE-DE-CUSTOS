@@ -5,6 +5,47 @@ import Link from "next/link";
 import { formatBRL } from "@/lib/utils";
 import { parseMoney } from "@/lib/finance";
 
+/** 12000 -> "12.000,00" */
+export function formatNumber(n: number): string {
+  return n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Campo de dinheiro com "R$" na frente; ao sair do campo formata como 12.000,00. */
+export function MoneyInput({
+  value,
+  onChange,
+  onCommit,
+  placeholder = "0,00",
+  className = "",
+  autoFocus,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onCommit?: (n: number) => void;
+  placeholder?: string;
+  className?: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className={`relative ${className}`}>
+      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-slate-400 pointer-events-none">R$</span>
+      <input
+        autoFocus={autoFocus}
+        className="input pl-9 text-right"
+        inputMode="decimal"
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => {
+          const n = parseMoney(value);
+          if (value.trim()) onChange(n > 0 ? formatNumber(n) : "");
+          onCommit?.(n);
+        }}
+      />
+    </div>
+  );
+}
+
 /** Valor em R$ que vira campo de edição ao clicar. */
 export function EditableMoney({
   value,
@@ -21,7 +62,7 @@ export function EditableMoney({
   const [draft, setDraft] = useState("");
 
   function start() {
-    setDraft(value ? String(value).replace(".", ",") : "");
+    setDraft(value ? formatNumber(value) : "");
     setEditing(true);
   }
 
