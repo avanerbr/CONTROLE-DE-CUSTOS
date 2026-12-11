@@ -3,11 +3,12 @@
 import { useMemo, useState } from "react";
 import MonthPicker from "@/components/MonthPicker";
 import BillCard, { AddBill } from "@/components/BillCard";
+import CommissionCard from "@/components/CommissionCard";
 import { StepHeader } from "@/components/ui";
 import { currentMonthRef, formatBRL } from "@/lib/utils";
 import { useMonthData } from "@/lib/useFinanceData";
 import { moveCategory } from "@/lib/actions";
-import { DRE_LINES, KINDS, OWNERS, computeMonth, ownerOf } from "@/lib/finance";
+import { DRE_LINES, KINDS, OWNERS, computeMonth, isCommission, ownerOf } from "@/lib/finance";
 import type { ExpenseView, Owner, Person } from "@/types/database";
 
 export default function ContasPage() {
@@ -126,9 +127,14 @@ export default function ContasPage() {
                       <span>{g.label}</span>
                       <span>{formatBRL(g.items.reduce((s, e) => s + Number(e.amount), 0))}</span>
                     </div>
-                    {g.items.map((e: ExpenseView) => (
-                      <BillCard key={e.id} e={e} onChanged={reload} draggable />
-                    ))}
+                    {g.items.some(isCommission) && (
+                      <CommissionCard items={g.items.filter(isCommission)} month={month} categories={categories} onChanged={reload} />
+                    )}
+                    {g.items
+                      .filter((e) => !isCommission(e))
+                      .map((e: ExpenseView) => (
+                        <BillCard key={e.id} e={e} onChanged={reload} draggable />
+                      ))}
                   </div>
                 ))}
                 {items.length === 0 && !loading && (

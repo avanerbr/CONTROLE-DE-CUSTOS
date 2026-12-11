@@ -178,3 +178,12 @@ export function fatorR(proLaboreMensalTotal: number, faturamentoMensal: number):
 export function pct(v: number): string {
   return `${(v * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
 }
+
+// ---------- Comissões ----------
+
+export const COMMISSION_NAME = "Comissões";
+
+/** Lançamento da conta única de comissões da Avaner. */
+export function isCommission(e: { category_name: string; group_type: string }): boolean {
+  return e.group_type === "empresa" && e.category_name === COMMISSION_NAME;
+}

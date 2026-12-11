@@ -13,7 +13,14 @@ function dateForMonth(monthRef: string): string {
 
 export async function updateExpense(
   id: string,
-  patch: Partial<{ amount: number; paid: boolean; note: string | null; paid_with: PaidWith | null; reimbursed: boolean }>
+  patch: Partial<{
+    amount: number;
+    paid: boolean;
+    note: string | null;
+    paid_with: PaidWith | null;
+    reimbursed: boolean;
+    payee: string | null;
+  }>
 ) {
   const { error } = await createClient().from("expenses").update(patch).eq("id", id);
   return !error;
@@ -104,11 +111,13 @@ export async function upsertRetirada(opts: {
   amount: number;
   month: string;
   paid?: boolean;
+  note?: string | null;
 }) {
   const supabase = createClient();
   if (opts.id) {
-    const patch: { amount: number; paid?: boolean } = { amount: opts.amount };
+    const patch: { amount: number; paid?: boolean; note?: string | null; withdrawal_date?: string } = { amount: opts.amount };
     if (opts.paid !== undefined) patch.paid = opts.paid;
+    if (opts.note !== undefined) patch.note = opts.note;
     const { error } = await supabase.from("retiradas").update(patch).eq("id", opts.id);
     return !error;
   }
@@ -116,8 +125,44 @@ export async function upsertRetirada(opts: {
     person: opts.person,
     kind: opts.kind,
     amount: opts.amount,
-    withdrawal_date: opts.month,
+    withdrawal_date: dateForMonth(opts.month),
     paid: opts.paid ?? false,
+    note: opts.note ?? null,
   });
   return !error;
+}
+
+/** Lança uma comissão (conta única "Comissões") com o favorecido. */
+export async function addCommission(opts: {
+  payee: string;
+  amount: number;
+  month: string;
+  paid: boolean;
+  categories: Category[];
+}): Promise<string | null> {
+  const supabase = createClient();
+  const payee = opts.payee.trim();
+  if (!payee) return "Digite para quem foi a comissão.";
+  if (opts.amount <= 0) return "Informe o valor.";
+
+  let cat = opts.categories.find((c) => c.group_type === "empresa" && c.name === "Comissões");
+  if (!cat) {
+    const { data, error } = await supabase
+      .from("categories")
+      .insert({ name: "Comissões", group_type: "empresa", color: "#0d9488", recurring: false, dre_line: "equipe", kind: "empresa" })
+      .select()
+      .single();
+    if (error || !data) return "Não foi possível criar a conta de comissões.";
+    cat = data as Category;
+  }
+
+  const { error } = await supabase.from("expenses").insert({
+    category_id: cat.id,
+    amount: opts.amount,
+    expense_date: dateForMonth(opts.month),
+    paid: opts.paid,
+    paid_with: "conta_pj",
+    payee,
+  });
+  return error ? "Não foi possível lançar a comissão." : null;
 }

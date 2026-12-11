@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import MonthPicker from "@/components/MonthPicker";
 import { EditableMoney, MoneyInput, StepHeader } from "@/components/ui";
 import { currentMonthRef, formatBRL, formatMonthLabel } from "@/lib/utils";
-import { useMonthData } from "@/lib/useFinanceData";
+import { useFaturamentoMedio, useMonthData } from "@/lib/useFinanceData";
 import { PEOPLE, parseMoney } from "@/lib/finance";
 import type { IncomeGroupType, IncomeView } from "@/types/database";
 
@@ -16,7 +16,7 @@ function todayIn(month: string) {
 export default function FaturamentoPage() {
   const supabase = createClient();
   const [month, setMonth] = useState(currentMonthRef());
-  const { incomes, settings, loading, error, reload } = useMonthData(month);
+  const { incomes, loading, error, reload } = useMonthData(month);
 
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -27,7 +27,8 @@ export default function FaturamentoPage() {
   const outras = incomes.filter((i) => i.group_type === "michael" || i.group_type === "jamille");
   const antigas = incomes.filter((i) => i.group_type === "casa");
   const total = avaner.reduce((s, i) => s + Number(i.amount), 0);
-  const media = Number(settings.faturamento_medio ?? 0);
+  const mediaAuto = useFaturamentoMedio();
+  const media = mediaAuto.valor;
 
   async function add(group: IncomeGroupType, value: number, src: string | null, obs: string) {
     if (value <= 0) {
@@ -81,7 +82,7 @@ export default function FaturamentoPage() {
           <p className="text-3xl font-semibold text-green-700 mt-1">{formatBRL(total)}</p>
           {media > 0 && (
             <p className="text-xs text-slate-500 mt-2">
-              Média de referência: {formatBRL(media)}/mês{" "}
+              Média dos últimos {mediaAuto.meses} mês(es): {formatBRL(media)}{" "}
               {total > 0 && (
                 <span className={total >= media ? "text-green-700" : "text-amber-700"}>
                   ({total >= media ? "acima" : "abaixo"} da média)

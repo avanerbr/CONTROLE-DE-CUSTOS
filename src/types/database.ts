@@ -54,6 +54,7 @@ export interface ExpenseView {
   budget: number | null;
   kind: Kind | null;
   archived: boolean;
+  payee: string | null;
 }
 
 export interface IncomeView {

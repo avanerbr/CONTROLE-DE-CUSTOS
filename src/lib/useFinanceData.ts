@@ -198,3 +198,26 @@ export function useRangeData(fromMonth: string, toMonth: string) {
 
   return { expenses, incomes, retiradas };
 }
+
+/** Média do faturamento da Avaner nos 12 meses antes do mês atual (só meses com faturamento lançado). */
+export function useFaturamentoMedio() {
+  const [media, setMedia] = useState<{ valor: number; meses: number }>({ valor: 0, meses: 0 });
+  useEffect(() => {
+    const cur = currentMonthRef();
+    createClient()
+      .from("incomes_view")
+      .select("amount, month_ref")
+      .eq("group_type", "empresa")
+      .gte("month_ref", addMonths(cur, -12))
+      .lt("month_ref", cur)
+      .then(({ data }) => {
+        const byMonth = new Map<string, number>();
+        for (const i of (data as { amount: number; month_ref: string }[]) ?? []) {
+          byMonth.set(i.month_ref, (byMonth.get(i.month_ref) ?? 0) + Number(i.amount));
+        }
+        const vals = Array.from(byMonth.values()).filter((v) => v > 0);
+        setMedia({ valor: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0, meses: vals.length });
+      });
+  }, []);
+  return media;
+}

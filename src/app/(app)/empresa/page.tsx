@@ -5,22 +5,27 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import MonthPicker from "@/components/MonthPicker";
 import BillCard, { AddBill } from "@/components/BillCard";
+import CommissionCard from "@/components/CommissionCard";
 import { EditableMoney, MoneyInput, PaidCheck, StepHeader, formatNumber } from "@/components/ui";
 import { currentMonthRef, formatBRL, formatMonthLabel } from "@/lib/utils";
-import { useMonthData } from "@/lib/useFinanceData";
+import { useFaturamentoMedio, useMonthData } from "@/lib/useFinanceData";
 import { addBill, upsertRetirada } from "@/lib/actions";
-import { DRE_LINES, computeMonth, fatorR, ownerOf, parseMoney, pct, PEOPLE } from "@/lib/finance";
+import { DRE_LINES, computeMonth, fatorR, isCommission, ownerOf, parseMoney, pct, PEOPLE } from "@/lib/finance";
 import type { DreLine, FinanceSettings, Person, RetiradaKind } from "@/types/database";
 
 export default function EmpresaPage() {
   const [month, setMonth] = useState(currentMonthRef());
   const { expenses, incomes, retiradas, categories, settings, loading, error, reload } = useMonthData(month);
   const [newLine, setNewLine] = useState<DreLine>("operacao");
+  const media = useFaturamentoMedio();
 
   const r = useMemo(() => computeMonth(expenses, incomes, retiradas, settings), [expenses, incomes, retiradas, settings]);
   const avaner = expenses.filter((e) => ownerOf(e.group_type) === "empresa");
   const used = new Set(avaner.map((e) => e.category_id));
-  const byLine = (l: DreLine) => avaner.filter((e) => (e.dre_line ?? "outros") === l);
+  const byLine = (l: DreLine) => avaner.filter((e) => (e.dre_line ?? "outros") === l && !isCommission(e));
+  const comissoes = avaner.filter(isCommission);
+  const lineTotal = (l: DreLine) =>
+    avaner.filter((e) => (e.dre_line ?? "outros") === l).reduce((s, e) => s + Number(e.amount), 0);
   const impostos = byLine("impostos");
 
   async function lancarDas() {
@@ -78,12 +83,11 @@ export default function EmpresaPage() {
             )}
           </Section>
 
-          {DRE_LINES.filter((l) => l.key !== "impostos" && byLine(l.key).length > 0).map((l) => (
-            <Section
-              key={l.key}
-              title={`(−) ${l.label}`}
-              total={byLine(l.key).reduce((s, e) => s + Number(e.amount), 0)}
-            >
+          {DRE_LINES.filter((l) => l.key !== "impostos" && (byLine(l.key).length > 0 || l.key === "equipe")).map((l) => (
+            <Section key={l.key} title={`(−) ${l.label}`} total={lineTotal(l.key)}>
+              {l.key === "equipe" && (
+                <CommissionCard items={comissoes} month={month} categories={categories} onChanged={reload} />
+              )}
               {byLine(l.key).map((e) => (
                 <BillCard key={e.id} e={e} onChanged={reload} />
               ))}
@@ -109,14 +113,13 @@ export default function EmpresaPage() {
 
           <Section title="(−) Pró-labore" total={r.proLabore.michael + r.proLabore.jamille}>
             {PEOPLE.map((p) => (
-              <RetiradaRow
+              <ProLaboreBlock
                 key={p.key}
-                label={`Pró-labore ${p.label}`}
                 person={p.key}
-                kind="pro_labore"
+                label={p.label}
                 month={month}
-                retiradas={retiradas}
-                planned={Number(p.key === "michael" ? settings.pro_labore_michael : settings.pro_labore_jamille)}
+                rows={retiradas.filter((x) => x.person === p.key && x.kind === "pro_labore")}
+                padrao={Number(p.key === "michael" ? settings.pro_labore_michael : settings.pro_labore_jamille)}
                 onChanged={reload}
               />
             ))}
@@ -158,7 +161,7 @@ export default function EmpresaPage() {
           {loading && <p className="text-xs text-slate-400">Atualizando...</p>}
         </div>
 
-        <PadraoCard settings={settings} faturamentoMes={r.faturamento} onSaved={reload} />
+        <PadraoCard settings={settings} faturamentoMes={r.faturamento} media={media} onSaved={reload} />
       </div>
     </div>
   );
@@ -276,6 +279,129 @@ function RetiradaRow({
   );
 }
 
+/** Pró-labore de uma pessoa no mês: padrão x pago, com um ou mais pagamentos e observação em cada um. */
+function ProLaboreBlock({
+  person,
+  label,
+  month,
+  rows,
+  padrao,
+  onChanged,
+}: {
+  person: Person;
+  label: string;
+  month: string;
+  rows: { id: string; amount: number; paid: boolean; note: string | null; withdrawal_date: string }[];
+  padrao: number;
+  onChanged: () => void;
+}) {
+  const supabase = createClient();
+  const [adding, setAdding] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+
+  const pago = rows.filter((r) => r.paid).reduce((s, r) => s + Number(r.amount), 0);
+  const previsto = rows.filter((r) => !r.paid).reduce((s, r) => s + Number(r.amount), 0);
+  const diff = pago - padrao;
+
+  async function addPayment(ev: React.FormEvent) {
+    ev.preventDefault();
+    const v = parseMoney(amount);
+    if (v <= 0) return;
+    // Se ainda existe o "previsto" automático (não pago), o primeiro pagamento ocupa o lugar dele.
+    const pending = rows.find((r) => !r.paid);
+    if (pending) {
+      await upsertRetirada({ id: pending.id, person, kind: "pro_labore", amount: v, month, paid: true, note: note || null });
+    } else {
+      await upsertRetirada({ person, kind: "pro_labore", amount: v, month, paid: true, note: note || null });
+    }
+    setAmount("");
+    setNote("");
+    setAdding(false);
+    onChanged();
+  }
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <span className="text-sm font-medium text-slate-900">Pró-labore {label}</span>
+        <span className="text-xs text-slate-500">
+          Padrão <span className="font-medium text-slate-700">{formatBRL(padrao)}</span> · Pago{" "}
+          <span className="font-medium text-slate-900">{formatBRL(pago)}</span>
+        </span>
+      </div>
+
+      {rows.map((r) => (
+        <div key={r.id} className={`flex items-center gap-2 rounded-md px-2 py-1.5 ${r.paid ? "bg-slate-50" : "border border-dashed border-slate-300"}`}>
+          <PaidCheck
+            paid={r.paid}
+            onToggle={async () => {
+              await upsertRetirada({ id: r.id, person, kind: "pro_labore", amount: Number(r.amount), month, paid: !r.paid });
+              onChanged();
+            }}
+          />
+          <span className="text-xs text-slate-400 w-12 shrink-0">
+            {r.paid ? new Date(r.withdrawal_date + "T00:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "a pagar"}
+          </span>
+          <input
+            className="flex-1 min-w-0 bg-transparent text-xs text-slate-600 placeholder:text-slate-300 focus:outline-none focus:bg-white focus:ring-1 focus:ring-slate-300 rounded px-1 py-0.5"
+            defaultValue={r.note ?? ""}
+            placeholder="observação (ex.: adiantamento, dinheiro urgente...)"
+            onBlur={async (e) => {
+              if ((e.target.value || null) !== r.note) {
+                await upsertRetirada({ id: r.id, person, kind: "pro_labore", amount: Number(r.amount), month, note: e.target.value || null });
+                onChanged();
+              }
+            }}
+          />
+          <EditableMoney
+            value={Number(r.amount)}
+            onSave={async (v) => {
+              await upsertRetirada({ id: r.id, person, kind: "pro_labore", amount: v, month });
+              onChanged();
+            }}
+          />
+          <button
+            className="px-1 text-xs text-slate-400 hover:text-red-600"
+            title="Apagar"
+            onClick={async () => {
+              if (!confirm("Apagar este pagamento?")) return;
+              await supabase.from("retiradas").delete().eq("id", r.id);
+              onChanged();
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+
+      {adding ? (
+        <form onSubmit={addPayment} className="flex flex-wrap items-center gap-2">
+          <MoneyInput value={amount} onChange={setAmount} className="w-40" autoFocus />
+          <input className="input py-1.5 flex-1 min-w-[160px]" placeholder="Observação (opcional)" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn-primary py-1.5 text-xs">Salvar pagamento</button>
+          <button type="button" className="text-xs text-slate-500" onClick={() => setAdding(false)}>
+            cancelar
+          </button>
+        </form>
+      ) : (
+        <button className="text-xs text-slate-600 underline" onClick={() => setAdding(true)}>
+          + Registrar pagamento
+        </button>
+      )}
+
+      {(pago > 0 || previsto === 0) && padrao > 0 && diff !== 0 && (
+        <p className={`text-xs rounded-md px-2 py-1 ${diff > 0 ? "bg-amber-50 text-amber-800" : "bg-slate-50 text-slate-600"}`}>
+          {diff > 0
+            ? `Recebeu ${formatBRL(diff)} acima do padrão neste mês. Explique na observação do pagamento.`
+            : `Faltam ${formatBRL(-diff)} para completar o padrão.`}
+        </p>
+      )}
+      {pago > 0 && diff === 0 && <p className="text-xs text-green-700">✓ Pago exatamente o padrão.</p>}
+    </div>
+  );
+}
+
 function ExtraRetirada({ month, onChanged }: { month: string; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const [person, setPerson] = useState<Person>("michael");
@@ -322,10 +448,12 @@ function ExtraRetirada({ month, onChanged }: { month: string; onChanged: () => v
 function PadraoCard({
   settings,
   faturamentoMes,
+  media,
   onSaved,
 }: {
   settings: FinanceSettings;
   faturamentoMes: number;
+  media: { valor: number; meses: number };
   onSaved: () => void;
 }) {
   const supabase = createClient();
@@ -338,7 +466,7 @@ function PadraoCard({
     onSaved();
   }
 
-  const base = Number(settings.faturamento_medio ?? 0) || faturamentoMes;
+  const base = media.valor || faturamentoMes;
   const pl = Number(settings.pro_labore_michael) + Number(settings.pro_labore_jamille);
   const fr = fatorR(pl, base);
 
@@ -376,12 +504,21 @@ function PadraoCard({
         {saved && <span className="text-xs text-green-700">salvo ✓</span>}
       </div>
       <p className="text-xs text-slate-500">
-        O pró-labore de cada mês já entra com esses valores. Mudou aqui, vale a partir do próximo lançamento.
+        É o que cada um deve receber por mês. Se num mês foi pago diferente, lance o valor real no pró-labore do
+        mês — o padrão continua igual.
       </p>
       {field("Pró-labore Michael", "pro_labore_michael", "money")}
       {field("Pró-labore Jamille", "pro_labore_jamille", "money")}
       <div className="border-t border-slate-100 pt-3 space-y-3">
-        {field("Faturamento médio/mês", "faturamento_medio", "money")}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm text-slate-600">
+            Faturamento médio
+            <span className="block text-[11px] text-slate-400">
+              {media.meses > 0 ? `automático: média dos últimos ${media.meses} mês(es) lançados` : "aparece quando houver meses lançados"}
+            </span>
+          </span>
+          <span className="text-sm font-medium text-slate-800">{formatBRL(media.valor)}</span>
+        </div>
         {field("Alíquota do Simples", "aliquota_simples", "pct")}
         {field("Reserva da empresa", "reserva_pct", "pct")}
       </div>
