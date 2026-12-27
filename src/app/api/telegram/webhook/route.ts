@@ -19,6 +19,11 @@ async function chatLiberado(db: SupabaseClient, chatId: number): Promise<boolean
   return Boolean((data as { allowed?: boolean } | null)?.allowed);
 }
 
+async function botLigado(db: SupabaseClient): Promise<boolean> {
+  const { data } = await db.from("bot_config").select("financeiro_ligado").eq("id", 1).maybeSingle();
+  return data ? Boolean((data as { financeiro_ligado?: boolean }).financeiro_ligado) : true;
+}
+
 async function handleMessage(db: SupabaseClient, msg: any): Promise<void> {
   const chatId: number = msg.chat.id;
   const text: string = (msg.text || "").trim();
@@ -29,6 +34,11 @@ async function handleMessage(db: SupabaseClient, msg: any): Promise<void> {
       chatId,
       `Oi! Aqui é o <b>Avaner Financeiro</b>.\nSeu acesso ainda não foi liberado.\nSeu ID: <code>${chatId}</code>`
     );
+    return;
+  }
+
+  if (!(await botLigado(db))) {
+    await tgSend(chatId, "⏸️ O Agente Financeiro está <b>desligado</b> no momento. Religue lá no CRM, em Agentes.");
     return;
   }
 
