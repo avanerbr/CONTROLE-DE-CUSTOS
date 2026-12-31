@@ -24,7 +24,7 @@ export default function Nav() {
 
   return (
     <header className="border-b border-slate-200 bg-white sticky top-0 z-10">
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3">
+      <div className="w-full px-3 sm:px-4 py-3">
         <div className="flex items-center justify-between gap-3">
           <span className="font-semibold text-slate-900 text-sm sm:text-base shrink-0">
             Contas Michael & Jamille
